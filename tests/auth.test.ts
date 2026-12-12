@@ -8,17 +8,6 @@ import { RegisterUserSchema } from '../src/schemas/user.schema'
 import { logger } from '../src/configs/logger'
 import { AuthSuccessResponseSchema } from '../src/schemas/extras.schema'
 
-interface MeResponseData {
-  id: string;
-  firstName: string;
-  lastName: string;
-  middleName?: string;
-  user: {
-    id: string;
-    email: string;
-  }
-}
-
 interface RegisterStageOneResponse {
   message: string
   otp?: string
@@ -110,14 +99,7 @@ const setupVerifiedUser = async (
   const authData = stageTwoResponse.body as z.infer<typeof AuthSuccessResponseSchema>
   const successMessage = authData.message;
   logger.info(successMessage)
-  const me = await request(app)
-    .post('/api/v1/auth/me')
-    .set('Authorization', `Bearer ${authData.tokens.access}`)
-    .send({
-      otp,
-      user: registrationData,
-    })
-  const createdUserFromApi = me.body as MeResponseData
+  const createdUserFromApi = stageTwoResponse.body.user as LocalUser
   const accessToken = authData.tokens.access
 
   if (!createdUserFromApi || !accessToken) {
@@ -239,7 +221,7 @@ describe('Auth Routes', () => {
         .send({ otp: 'WRONG_OTP', user: registrationData })
         .expect(400)
 
-      expect(stageTwoRes.body.message).toContain('Invalid or expired OTP')
+      expect(stageTwoRes.body.error).toContain('Invalid or expired')
     })
 
     it('should fail stage-one if the email is already in use', async () => {

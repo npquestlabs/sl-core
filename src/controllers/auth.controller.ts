@@ -23,7 +23,7 @@ export const registerStageOne = async (req: Request, res: Response) => {
     const { email } = req.body as z.infer<typeof RegisterStageOneSchema>
     const existingUser = await userService.getUserByEmail(email)
     if (existingUser) {
-      return res.status(400).json({ error: 'Email already exists' })
+      return res.status(409).json({ error: 'Email already exists' })
     }
     // Generate a 6-digit OTP
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
@@ -33,7 +33,7 @@ export const registerStageOne = async (req: Request, res: Response) => {
       // @ts-expect-error for dev
       result.otp = otp
     }
-    return res.status(201).json(result)
+    return res.status(200).json(result)
   } catch (error) {
     logger.error('Error in registerStageOne:', error)
     if (error instanceof AppError) {
@@ -48,7 +48,7 @@ export async function resendVerificationCode(req: Request, res: Response) {
     const { email } = req.body as z.infer<typeof RegisterStageOneSchema>
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
     await Promise.all([createOtp(email, otp), sendOtpEmail(email, otp)])
-    res.status(201).json({ message: 'Verification code resent to email.' })
+    res.status(200).json({ message: 'Verification code resent to email.' })
   } catch (error) {
     if (error instanceof AppError) {
       logger.error('Error in resendVerificationCode:', error)
@@ -76,7 +76,7 @@ export const registerStageTwo = async (req: Request, res: Response) => {
     if (!result) {
       throw new AppError('Failed to add user', 500)
     }
-    return res.status(200).json(result)
+    return res.status(201).json(result)
   } catch (error) {
     if (error instanceof AppError) {
       logger.error('Error in registerStageTwo:', error)

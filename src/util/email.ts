@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer'
 import { AppError } from './error'
 import config from '../configs/environment'
-import emailConfig from '../configs/email'
+import emailConfig, { emailEnabled } from '../configs/email'
 import { logger } from '../configs/logger'
 
 const generateBaseHtml = (subject: string, contentHtml: string) => {
@@ -93,6 +93,13 @@ const generateBaseHtml = (subject: string, contentHtml: string) => {
 }
 
 const sendEmail = async (mailOptions: nodemailer.SendMailOptions) => {
+  if (!emailEnabled) {
+    logger.info(
+      `[email disabled] to: ${mailOptions.to} | subject: ${mailOptions.subject}`,
+    )
+    return { success: true, messageId: 'email-disabled' }
+  }
+
   try {
     const info = await emailConfig.transporter.sendMail(mailOptions)
 

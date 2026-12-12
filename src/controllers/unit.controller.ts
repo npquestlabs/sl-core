@@ -135,7 +135,7 @@ export const getUnitsOfComplex = async (req: Request, res: Response) => {
   })
 
   if (!hasAccess) {
-    return res.status(403).json({ error: 'Permission denied' })
+    return res.status(404).json({ error: 'Complex not found or access denied' })
   }
 
   const units = await unitService.getUnitsInComplex(complexId, req.query as any)

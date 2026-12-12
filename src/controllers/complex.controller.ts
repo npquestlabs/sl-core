@@ -109,7 +109,7 @@ export async function createComplex(req: Request, res: Response) {
     return res.status(500).json()
   }
 
-  return res.status(200).json(createdComplex)
+  return res.status(201).json(createdComplex)
 }
 
 export async function deleteComplex(req: Request, res: Response) {

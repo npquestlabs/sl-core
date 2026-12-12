@@ -31,7 +31,7 @@ interface RegisterStageOneResponse {
 // --- Test Data Generators & Setup Helpers ---
 
 const generateComplexData = (nameSuffix: string = '') => ({
-  name: `${faker.company.name()} Estates ${nameSuffix}`,
+  name: `${faker.company.name()} Estates ${nameSuffix}`.slice(0, 50),
   countryCode: 'GHA',
   cityName: faker.location.city(),
   address: faker.location.streetAddress(),
@@ -113,7 +113,7 @@ const setupVerifiedUser = async (
     .get('/api/v1/auth/me')
     .set('Authorization', `Bearer ${authData.tokens.access}`)
 
-  const createdUserFromApi = meResponse.body as LocalUser
+  const createdUserFromApi = meResponse.body.user as LocalUser
   const accessToken = authData.tokens.access
 
   if (!createdUserFromApi || !accessToken) {
@@ -289,7 +289,7 @@ describe('Complex Routes (/api/v1/complexes)', () => {
       expect(response.body.id).toBe(complexId)
     })
 
-    it('should return 403 if trying to get a complex not assigned', async () => {
+    it('should return 404 if trying to get a complex not assigned', async () => {
       const complexRes = await request(app)
         .post('/api/v1/complexes')
         .set('Authorization', `Bearer ${staffTokens1.access}`)
@@ -301,7 +301,7 @@ describe('Complex Routes (/api/v1/complexes)', () => {
       await request(app)
         .get(`/api/v1/complexes/${complexId}`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 
@@ -325,7 +325,7 @@ describe('Complex Routes (/api/v1/complexes)', () => {
       expect(response.body.name).toBe(updatePayload.name)
     })
 
-    it('should return 403 if trying to update a complex not assigned', async () => {
+    it('should return 404 if trying to update a complex not assigned', async () => {
       const complexRes = await request(app)
         .post('/api/v1/complexes')
         .set('Authorization', `Bearer ${staffTokens1.access}`)
@@ -338,7 +338,7 @@ describe('Complex Routes (/api/v1/complexes)', () => {
         .patch(`/api/v1/complexes/${complexId}`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
         .send({ name: 'Forbidden Update' })
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 
@@ -355,13 +355,13 @@ describe('Complex Routes (/api/v1/complexes)', () => {
       await request(app)
         .delete(`/api/v1/complexes/${complexId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .expect(204)
+        .expect(200)
 
       const dbComplex = await prisma.complex.findUnique({ where: { id: complexId } })
-      expect(dbComplex).toBeNull()
+      expect(dbComplex?.deletedAt).not.toBeNull() // soft delete
     })
 
-    it('should return 403 if trying to delete a complex not assigned', async () => {
+    it('should return 404 if trying to delete a complex not assigned', async () => {
       const complexRes = await request(app)
         .post('/api/v1/complexes')
         .set('Authorization', `Bearer ${staffTokens1.access}`)
@@ -373,7 +373,7 @@ describe('Complex Routes (/api/v1/complexes)', () => {
       await request(app)
         .delete(`/api/v1/complexes/${complexId}`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 })

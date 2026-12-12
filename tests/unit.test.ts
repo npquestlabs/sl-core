@@ -45,15 +45,13 @@ interface MeResponseData {
 // --- Test Data Generators & Setup Helpers ---
 
 const generateUnitData = (): {
-  unitNumber: string
+  label: string
   type: UnitType
-  bedrooms: number
-  rent: number
+  rentAmount: number
 } => ({
-  unitNumber: faker.string.alphanumeric(4).toUpperCase(),
+  label: faker.string.alphanumeric(4).toUpperCase(),
   type: 'APARTMENT',
-  bedrooms: faker.number.int({ min: 1, max: 4 }),
-  rent: faker.number.int({ min: 1000, max: 5000 }),
+  rentAmount: faker.number.int({ min: 1000, max: 5000 }),
 })
 
 const generateUserRegistrationData = (
@@ -101,7 +99,7 @@ const setupVerifiedUser = async (
     .set('Authorization', `Bearer ${authData.tokens.access}`)
 
   const dbUser = await prisma.user.findUnique({
-    where: { id: meResponse.body.id },
+    where: { id: meResponse.body.user.id },
     include: { staff: true },
   })
   if (!dbUser) throw new Error('Setup: User not found in DB.')
@@ -200,21 +198,22 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
         .send(unitData)
         .expect(201)
 
-      expect(response.body.unitNumber).toBe(unitData.unitNumber)
+      expect(response.body.label).toBe(unitData.label)
       expect(response.body.complexId).toBe(complex1.id)
       testCreatedUnitIds.push(response.body.id)
     })
 
-    it('should return 403 if staff tries to create a unit in a complex they do not manage', async () => {
+    it('should return 404 if staff tries to create a unit in a complex they do not manage', async () => {
       await request(app)
         .post(`/api/v1/complexes/${complex2.id}/units`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
         .send(generateUnitData())
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
 
-    it('should return 400 for invalid data (e.g., missing unitNumber)', async () => {
-      const { unitNumber, ...invalidData } = generateUnitData()
+    it('should return 400 for invalid data (e.g., missing type)', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { type, ...invalidData } = generateUnitData()
       await request(app)
         .post(`/api/v1/complexes/${complex1.id}/units`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
@@ -242,11 +241,11 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       expect(response.body.data[0].complexId).toBe(complex1.id)
     })
 
-    it('should return 403 if trying to list units for an unmanaged complex', async () => {
+    it('should return 404 if trying to list units for an unmanaged complex', async () => {
       await request(app)
         .get(`/api/v1/complexes/${complex2.id}/units`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 
@@ -268,7 +267,7 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       expect(response.body.id).toBe(unitId)
     })
 
-    it('should return 403 when trying to get a unit from an unmanaged complex', async () => {
+    it('should return 404 when trying to get a unit from an unmanaged complex', async () => {
       const unitRes = await request(app)
         .post(`/api/v1/complexes/${complex2.id}/units`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
@@ -279,7 +278,7 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       await request(app)
         .get(`/api/v1/complexes/${complex2.id}/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 
@@ -293,17 +292,17 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       const unitId = unitRes.body.id
       testCreatedUnitIds.push(unitId)
 
-      const updatePayload = { rent: 9999 }
+      const updatePayload = { rentAmount: 9999 }
       const response = await request(app)
-        .patch(`/api/v1/complexes/${complex1.id}/units/${unitId}`)
+        .patch(`/api/v1/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
         .send(updatePayload)
         .expect(200)
 
-      expect(response.body.rent).toBe(updatePayload.rent)
+      expect(Number(response.body.rentAmount)).toBe(updatePayload.rentAmount)
     })
 
-    it('should return 403 when trying to update a unit in an unmanaged complex', async () => {
+    it('should return 404 when trying to update a unit in an unmanaged complex', async () => {
       const unitRes = await request(app)
         .post(`/api/v1/complexes/${complex2.id}/units`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
@@ -312,10 +311,10 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       const unitId = unitRes.body.id
 
       await request(app)
-        .patch(`/api/v1/complexes/${complex2.id}/units/${unitId}`)
+        .patch(`/api/v1/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
         .send({ rent: 1234 })
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 
@@ -329,15 +328,15 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       const unitId = unitRes.body.id
 
       await request(app)
-        .delete(`/api/v1/complexes/${complex1.id}/units/${unitId}`)
+        .delete(`/api/v1/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .expect(204)
+        .expect(200)
 
       const dbUnit = await prisma.unit.findUnique({ where: { id: unitId } })
-      expect(dbUnit).toBeNull()
+      expect(dbUnit?.deletedAt).not.toBeNull() // soft delete
     })
 
-    it('should return 403 when trying to delete a unit from an unmanaged complex', async () => {
+    it('should return 404 when trying to delete a unit from an unmanaged complex', async () => {
       const unitRes = await request(app)
         .post(`/api/v1/complexes/${complex2.id}/units`)
         .set('Authorization', `Bearer ${staffTokens2.access}`)
@@ -346,9 +345,9 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       const unitId = unitRes.body.id
 
       await request(app)
-        .delete(`/api/v1/complexes/${complex2.id}/units/${unitId}`)
+        .delete(`/api/v1/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .expect(403)
+        .expect(404) // not revealing resources the user can't access
     })
   })
 })
