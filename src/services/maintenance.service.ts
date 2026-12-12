@@ -47,7 +47,7 @@ export const listMaintenanceRequestsOfStaff = async (
     },
     include: {
       unit: { include: { complex: true } },
-      vendor: { include: { user: true } },
+      vendor: { include: { user: { omit: { password: true } } } },
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -81,7 +81,7 @@ export const listMaintenanceRequestsOfUnit = async (
     },
     include: {
       unit: { include: { complex: true } },
-      vendor: { include: { user: true } },
+      vendor: { include: { user: { omit: { password: true } } } },
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -117,7 +117,7 @@ export const listMaintenanceRequestsOfComplex = async (
     },
     include: {
       unit: { include: { complex: true } },
-      vendor: { include: { user: true } },
+      vendor: { include: { user: { omit: { password: true } } } },
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -180,7 +180,7 @@ export const submitVendorResponse = async (
     },
     include: {
       unit: true,
-      vendor: { include: { user: true } },
+      vendor: { include: { user: { omit: { password: true } } } },
     },
   })
 
@@ -214,7 +214,7 @@ export const completeMaintenanceRequest = async (
     },
     include: {
       unit: true,
-      vendor: { include: { user: true } },
+      vendor: { include: { user: { omit: { password: true } } } },
     },
   })
 

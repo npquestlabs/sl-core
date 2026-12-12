@@ -1,7 +1,6 @@
 import { Request, Response } from 'express'
 import * as leaseService from '../services/lease.service'
-import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
-import { AppError } from '../util/error'
+import { CreateLeaseInput, RenewLeaseInput } from '../schemas/lease.schema'
 
 /**
  * Handles the creation of a new lease.
@@ -15,7 +14,7 @@ export const createLease = async (req: Request, res: Response) => {
       .json({ error: 'Permission denied: Staff access required' })
   }
 
-  const input = CreateLeaseSchema.parse(req.body)
+  const input = req.body as CreateLeaseInput
   const lease = await leaseService.createLease(user.staff.id, input)
 
   return res.status(201).json(lease)
@@ -34,7 +33,7 @@ export const renewLease = async (req: Request, res: Response) => {
   }
 
   const { leaseId } = req.params
-  const input = RenewLeaseSchema.parse(req.body)
+  const input = req.body as RenewLeaseInput
 
   const renewedLease = await leaseService.renewLease(
     leaseId,
@@ -73,15 +72,23 @@ export const getLease = async (req: Request, res: Response) => {
 
   const { leaseId } = req.params
 
-  const lease = await leaseService.getLeaseDetails(leaseId)
-
-  // Security check: Verify the user is either the assigned staff or the tenant
-  const isStaff = user.staff?.id === lease.staffId
-  const isTenant = user.tenant?.id === lease.tenantId
-
-  if (!isStaff && !isTenant) {
-    throw new AppError('You do not have permission to view this lease', 403)
-  }
+  // Staff assigned to the lease's complex, or the lease's tenant, may view it
+  const lease = await leaseService.getLeaseDetails(leaseId, {
+    OR: [
+      ...(user.staff
+        ? [
+            {
+              unit: {
+                complex: {
+                  assignments: { some: { staffId: user.staff.id } },
+                },
+              },
+            },
+          ]
+        : []),
+      ...(user.tenant ? [{ tenantId: user.tenant.id }] : []),
+    ],
+  })
 
   return res.status(200).json(lease)
 }

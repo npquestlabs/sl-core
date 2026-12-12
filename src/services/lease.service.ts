@@ -8,9 +8,12 @@ import { LeaseStatus, Prisma } from '../../generated/prisma'
  * Retrieves full lease details, including related unit, complex, tenant, and staff information.
  * This is a foundational function for operations that need comprehensive lease data.
  */
-export const getLeaseDetails = async (leaseId: string) => {
-  const lease = await prisma.lease.findUnique({
-    where: { id: leaseId },
+export const getLeaseDetails = async (
+  leaseId: string,
+  access: Prisma.LeaseWhereInput = {},
+) => {
+  const lease = await prisma.lease.findFirst({
+    where: { id: leaseId, deletedAt: null, ...access },
     include: {
       unit: {
         include: {
@@ -19,20 +22,20 @@ export const getLeaseDetails = async (leaseId: string) => {
       },
       tenant: {
         include: {
-          user: true,
+          user: { omit: { password: true } },
         },
       },
       staff: {
         // Updated from 'staff'
         include: {
-          user: true,
+          user: { omit: { password: true } },
         },
       },
     },
   })
 
   if (!lease) {
-    throw new AppError('Failed to retrieve lease details', 404)
+    throw new AppError('Lease not found or access denied', 404)
   }
 
   return lease
@@ -106,8 +109,8 @@ export const createLease = async (
     },
     include: {
       unit: true,
-      tenant: { include: { user: true } },
-      staff: { include: { user: true } },
+      tenant: { include: { user: { omit: { password: true } } } },
+      staff: { include: { user: { omit: { password: true } } } },
     },
   })
 
@@ -183,8 +186,8 @@ export const renewLease = async (
       },
       include: {
         unit: true,
-        tenant: { include: { user: true } },
-        staff: { include: { user: true } },
+        tenant: { include: { user: { omit: { password: true } } } },
+        staff: { include: { user: { omit: { password: true } } } },
       },
     }),
     prisma.lease.update({
@@ -213,7 +216,7 @@ export const listLeasesForStaff = async (staffId: string) => {
     },
     include: {
       unit: { include: { complex: true } },
-      tenant: { include: { user: true } },
+      tenant: { include: { user: { omit: { password: true } } } },
     },
     orderBy: {
       createdAt: 'desc',

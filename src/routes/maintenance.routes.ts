@@ -16,7 +16,7 @@ router.use(authenticate)
 
 // Maintenance Request Routes
 router.post(
-  '/',
+  '/units/:unitId',
   validateBody(CreateMaintenanceRequestSchema),
   maintenanceRequestsController.createMaintenanceRequest,
 )
