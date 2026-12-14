@@ -1,12 +1,19 @@
 import { v2 as cloudinary } from 'cloudinary'
-import dotenv from 'dotenv'
+import envConfig from './environment'
 
-dotenv.config()
+export const cloudinaryEnabled = Boolean(
+  envConfig.cloudinaryCloudName &&
+    envConfig.cloudinaryApiKey &&
+    envConfig.cloudinaryApiSecret,
+)
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME!,
-  api_key: process.env.CLOUDINARY_API_KEY!,
-  api_secret: process.env.CLOUDINARY_API_SECRET!,
-})
+if (cloudinaryEnabled) {
+  cloudinary.config({
+    cloud_name: envConfig.cloudinaryCloudName,
+    api_key: envConfig.cloudinaryApiKey,
+    api_secret: envConfig.cloudinaryApiSecret,
+    secure: true,
+  })
+}
 
 export default cloudinary

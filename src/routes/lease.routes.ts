@@ -5,19 +5,23 @@ import {
   validateParams,
   validateQuery,
 } from '../middlewares/validator.middleware'
-import { z } from 'zod'
 import {
   CreateLeaseSchema,
+  LeaseDocumentParamSchema,
+  LeaseIdParamSchema,
   MyLeasesQuerySchema,
   RenewLeaseSchema,
+  UploadLeaseDocumentSchema,
 } from '../schemas/lease.schema'
 import * as leaseController from '../controllers/lease.controller'
+import * as documentController from '../controllers/document.controller'
+import { singleFile } from '../middlewares/upload.middleware'
 
 const router = Router()
 
-const LeaseIdParam = validateParams(
-  z.object({ leaseId: z.string().uuid('Invalid lease ID format') }),
-)
+const LeaseIdParam = validateParams(LeaseIdParamSchema)
+const DocumentParam = validateParams(LeaseDocumentParamSchema)
+const StaffOrTenant = expect(['Staff', 'Tenant'])
 
 router.use(authenticate)
 
@@ -66,6 +70,49 @@ router.put(
   expect(['Staff']),
   LeaseIdParam,
   leaseController.terminateLease,
+)
+
+// ---- Documents: generated PDFs and uploaded files ----------------------------
+
+router.get(
+  '/:leaseId/agreement',
+  StaffOrTenant,
+  LeaseIdParam,
+  documentController.leaseAgreement,
+)
+router.get(
+  '/:leaseId/rent-card',
+  StaffOrTenant,
+  LeaseIdParam,
+  documentController.rentCard,
+)
+
+router.get(
+  '/:leaseId/documents',
+  StaffOrTenant,
+  LeaseIdParam,
+  documentController.listLeaseDocuments,
+)
+// Auth runs before the body is read, so strangers can't make us buffer 10 MB
+router.post(
+  '/:leaseId/documents',
+  StaffOrTenant,
+  LeaseIdParam,
+  singleFile,
+  validateBody(UploadLeaseDocumentSchema),
+  documentController.uploadLeaseDocument,
+)
+router.get(
+  '/:leaseId/documents/:documentId/file',
+  StaffOrTenant,
+  DocumentParam,
+  documentController.downloadLeaseDocument,
+)
+router.delete(
+  '/:leaseId/documents/:documentId',
+  StaffOrTenant,
+  DocumentParam,
+  documentController.removeLeaseDocument,
 )
 
 export default router

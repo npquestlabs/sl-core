@@ -1,6 +1,10 @@
 // src/schemas/lease.schema.ts
 import { z } from 'zod'
-import { LeaseStatus, RentFrequency } from '../../generated/prisma'
+import {
+  LeaseDocumentKind,
+  LeaseStatus,
+  RentFrequency,
+} from '../../generated/prisma'
 
 // --- Schema for Creating a New Lease ---
 export const CreateLeaseSchema = z
@@ -57,6 +61,21 @@ export const MyLeasesQuerySchema = z.object({
   status: z.nativeEnum(LeaseStatus).optional(),
 })
 
+/** The text fields sent alongside the file in a multipart upload. */
+export const UploadLeaseDocumentSchema = z.object({
+  kind: z.nativeEnum(LeaseDocumentKind),
+  title: z.string().trim().min(1).max(255).optional(),
+})
+
+export const LeaseIdParamSchema = z.object({
+  leaseId: z.string().uuid('Invalid lease ID format'),
+})
+
+export const LeaseDocumentParamSchema = LeaseIdParamSchema.extend({
+  documentId: z.string().uuid('Invalid document ID format'),
+})
+
+export type UploadLeaseDocumentInput = z.infer<typeof UploadLeaseDocumentSchema>
 export type MyLeasesQuery = z.infer<typeof MyLeasesQuerySchema>
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>
 export type RenewLeaseInput = z.infer<typeof RenewLeaseSchema>

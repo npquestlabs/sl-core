@@ -30,6 +30,11 @@ export default z.object({
   paystackFeePercent: z.coerce.number().min(0).max(10).default(1.95),
   paymentCallbackUrl: z.string().url().optional(),
   tenantAppUrl: z.string().url().default('http://localhost:3000'),
+  // File storage: Cloudinary when all three are set, else local disk (not in production)
+  cloudinaryCloudName: z.string().optional(),
+  cloudinaryApiKey: z.string().optional(),
+  cloudinaryApiSecret: z.string().optional(),
+  uploadDir: z.string().default('./uploads'),
   allowedOrigins: z.array(z.string(), {
     required_error: 'ALLOWED ORIGINS is Mandatory',
   }),

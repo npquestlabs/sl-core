@@ -5,6 +5,20 @@ import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
 import { LeaseStatus, Prisma } from '../../generated/prisma'
 import { staffTenantScope } from './tenant.service'
 import { rentSummaries } from './rent.service'
+import { LocalUser } from '../types'
+
+/** Staff managing the lease's complex, or the lease's own tenant. */
+export function leaseAccessScope(user: LocalUser): Prisma.LeaseWhereInput {
+  const or: Prisma.LeaseWhereInput[] = []
+  if (user.staff) {
+    or.push({
+      unit: { complex: { assignments: { some: { staffId: user.staff.id } } } },
+    })
+  }
+  if (user.tenant) or.push({ tenantId: user.tenant.id })
+  // No staff or tenant profile: match nothing
+  return or.length ? { OR: or } : { id: { in: [] } }
+}
 
 /**
  * Retrieves full lease details, including related unit, complex, tenant, and staff information.

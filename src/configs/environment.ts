@@ -16,6 +16,10 @@ const variables = envSchema.parse({
   paystackFeePercent: process.env.PAYSTACK_FEE_PERCENT || undefined,
   paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL || undefined,
   tenantAppUrl: process.env.TENANT_APP_URL || undefined,
+  cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME || undefined,
+  cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || undefined,
+  cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || undefined,
+  uploadDir: process.env.UPLOAD_DIR || undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',') || [],
 })
 

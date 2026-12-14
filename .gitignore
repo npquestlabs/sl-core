@@ -36,3 +36,7 @@ Thumbs.db
 out/
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Local file storage (dev only; production uses Cloudinary)
+uploads/
+temp/

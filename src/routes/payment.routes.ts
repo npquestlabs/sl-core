@@ -13,6 +13,7 @@ import {
 } from '../schemas/payment.schema'
 import { IdParamSchema } from '../schemas/extras.schema'
 import * as paymentController from '../controllers/payment.controller'
+import * as documentController from '../controllers/document.controller'
 
 const router = Router()
 
@@ -54,6 +55,14 @@ router.get(
   expect(['Staff', 'Tenant']),
   validateParams(IdParamSchema),
   paymentController.getPayment,
+)
+
+// PDF receipt, for completed payments only
+router.get(
+  '/:id/receipt',
+  expect(['Staff', 'Tenant']),
+  validateParams(IdParamSchema),
+  documentController.paymentReceipt,
 )
 
 export default router

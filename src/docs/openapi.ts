@@ -43,6 +43,11 @@ export const openApiDocument = createDocument(
       { name: 'Tenants', description: "A landlord's address book of tenants" },
       { name: 'Leases' },
       {
+        name: 'Documents',
+        description:
+          'Generated PDFs (agreement, rent card) and files attached to leases',
+      },
+      {
         name: 'Rent',
         description:
           'Schedules, balances and arrears, derived from leases and payments',

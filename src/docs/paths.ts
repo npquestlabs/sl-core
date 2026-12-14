@@ -7,7 +7,7 @@
  */
 import { z } from 'zod'
 import type { ZodOpenApiPathsObject } from 'zod-openapi'
-import { op, ok, pathParams } from './op'
+import { binary, fileResponse, op, ok, pathParams } from './op'
 import * as S from './schemas'
 import {
   LoginSchema,
@@ -30,9 +30,11 @@ import {
 import { CreateUnitSchema, UpdateUnitSchema } from '../schemas/unit.schema'
 import {
   CreateLeaseSchema,
+  LeaseDocumentParamSchema,
   MyLeasesQuerySchema,
   RenewLeaseSchema,
 } from '../schemas/lease.schema'
+import { LeaseDocumentKind } from '../../generated/prisma'
 import {
   AcceptInviteSchema,
   AddTenantSchema,
@@ -540,6 +542,127 @@ const leasePaths: ZodOpenApiPathsObject = {
   },
 }
 
+// ---- Lease documents --------------------------------------------------------
+
+const pdf = (what: string) =>
+  fileResponse(`${what} (PDF, shown inline)`, ['application/pdf'])
+
+const documentPaths: ZodOpenApiPathsObject = {
+  '/leases/{leaseId}/agreement': {
+    get: op({
+      tag: 'Documents',
+      summary: 'Tenancy agreement (PDF)',
+      description:
+        'Generated on request from the lease terms, never stored, so it always matches the lease. Has blank signature lines: print, sign, then upload the signed copy as a SIGNED_AGREEMENT document.',
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      responses: { 200: pdf('Tenancy agreement') },
+      errors: { 404: 'Not found, or no access' },
+    }),
+  },
+  '/leases/{leaseId}/rent-card': {
+    get: op({
+      tag: 'Documents',
+      summary: 'Rent card (PDF)',
+      description:
+        'Every completed rent payment on the lease, with totals and the date rent is paid up to. Generated on request.',
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      responses: { 200: pdf('Rent card') },
+      errors: { 404: 'Not found, or no access' },
+    }),
+  },
+  '/leases/{leaseId}/documents': {
+    get: op({
+      tag: 'Documents',
+      summary: 'Files attached to a lease',
+      description: 'Newest first. Removed documents are not listed.',
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      responses: { 200: ok('Documents', z.array(S.LeaseDocument)) },
+      errors: { 404: 'Not found, or no access' },
+    }),
+    post: op({
+      tag: 'Documents',
+      summary: 'Attach a file to a lease',
+      description: [
+        'Send `multipart/form-data` with the file in a field named `file`.',
+        '',
+        "- PDF, JPEG or PNG only, judged by the file's content, not its name",
+        '- At most 10 MB, and 50 documents per lease',
+        "- Stored privately: only this lease's landlord and tenant can download it",
+      ].join('\n'),
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      bodyContent: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['file', 'kind'],
+            properties: {
+              file: {
+                ...binary,
+                description: 'PDF, JPEG or PNG, at most 10 MB',
+              },
+              kind: { type: 'string', enum: Object.values(LeaseDocumentKind) },
+              title: {
+                type: 'string',
+                maxLength: 255,
+                description: 'Optional label',
+              },
+            },
+          },
+        },
+      },
+      responses: { 201: ok('Attached', S.LeaseDocument) },
+      errors: {
+        404: 'Lease not found, or no access',
+        409: 'The lease already has the maximum number of documents',
+        413: 'The file is larger than 10 MB',
+        415: 'Not a PDF, JPEG or PNG',
+        502: 'File storage failed; safe to retry',
+        503: 'File storage is not configured on this server',
+      },
+    }),
+  },
+  '/leases/{leaseId}/documents/{documentId}/file': {
+    get: op({
+      tag: 'Documents',
+      summary: 'Download an attached file',
+      description:
+        'Always sent as a download (Content-Disposition: attachment), never displayed on this domain, because uploaded files can carry scripts.',
+      access: ['Staff', 'Tenant'],
+      params: LeaseDocumentParamSchema,
+      responses: {
+        200: fileResponse('The file', [
+          'application/pdf',
+          'image/jpeg',
+          'image/png',
+        ]),
+      },
+      errors: {
+        404: 'Not found, removed, or no access',
+        502: 'File storage failed; safe to retry',
+      },
+    }),
+  },
+  '/leases/{leaseId}/documents/{documentId}': {
+    delete: op({
+      tag: 'Documents',
+      summary: 'Remove a document from a lease',
+      description:
+        'The landlord can remove any document; a tenant only ones they uploaded. The file is kept on record (it may be evidence) but no longer listed or downloadable.',
+      access: ['Staff', 'Tenant'],
+      params: LeaseDocumentParamSchema,
+      responses: { 204: { description: 'Removed' } },
+      errors: {
+        403: 'Only the uploader or the landlord can remove this',
+        404: 'Not found, or no access',
+      },
+    }),
+  },
+}
+
 // ---- Payments & payouts -----------------------------------------------------
 
 const paymentPaths: ZodOpenApiPathsObject = {
@@ -629,6 +752,21 @@ const paymentPaths: ZodOpenApiPathsObject = {
       params: IdParamSchema,
       responses: { 200: ok('Payment', S.Payment) },
       errors: { 404: 'Not found, or no access' },
+    }),
+  },
+  '/payments/{id}/receipt': {
+    get: op({
+      tag: 'Payments',
+      summary: 'Receipt for a payment (PDF)',
+      description:
+        'Only for completed payments. Shows the amount credited and, for online payments, the processing fee and total paid.',
+      access: ['Staff', 'Tenant'],
+      params: IdParamSchema,
+      responses: { 200: pdf('Receipt') },
+      errors: {
+        404: 'Not found, or no access',
+        409: 'The payment is not completed (pending or failed): no receipt',
+      },
     }),
   },
   '/payouts/banks': {
@@ -770,6 +908,7 @@ export const paths: ZodOpenApiPathsObject = {
   ...propertyPaths,
   ...tenantPaths,
   ...leasePaths,
+  ...documentPaths,
   ...paymentPaths,
   ...maintenancePaths,
 }

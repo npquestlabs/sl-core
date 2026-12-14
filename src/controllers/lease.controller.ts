@@ -78,22 +78,10 @@ export const getLease = async (req: Request, res: Response) => {
   const { leaseId } = req.params
 
   // Staff assigned to the lease's complex, or the lease's tenant, may view it
-  const lease = await leaseService.getLeaseDetails(leaseId, {
-    OR: [
-      ...(user.staff
-        ? [
-            {
-              unit: {
-                complex: {
-                  assignments: { some: { staffId: user.staff.id } },
-                },
-              },
-            },
-          ]
-        : []),
-      ...(user.tenant ? [{ tenantId: user.tenant.id }] : []),
-    ],
-  })
+  const lease = await leaseService.getLeaseDetails(
+    leaseId,
+    leaseService.leaseAccessScope(user),
+  )
 
   return res.status(200).json(lease)
 }

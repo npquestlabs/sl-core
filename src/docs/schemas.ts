@@ -8,6 +8,7 @@
  */
 import { z } from 'zod'
 import {
+  LeaseDocumentKind,
   LeaseStatus,
   MaintenanceStatus,
   PaymentMethod,
@@ -336,6 +337,28 @@ export const ArrearsList = z.object({
   total: z.object({ leases: z.number().int(), overdue: money }),
 })
 
+export const LeaseDocument = z
+  .object({
+    id,
+    leaseId: id,
+    kind: z.nativeEnum(LeaseDocumentKind),
+    title: z.string().nullable(),
+    fileName: z.string(),
+    contentType: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+    sizeBytes: z.number().int(),
+    sha256: z
+      .string()
+      .length(64)
+      .describe('Fingerprint of the exact bytes: proves the file is unchanged'),
+    createdAt: date,
+    uploadedBy: z.object({
+      id,
+      name: z.string().nullable(),
+      role: z.enum(['Staff', 'Tenant']).nullable(),
+    }),
+  })
+  .describe('A file attached to a lease. Download it from .../file')
+
 // ---- tenants (a landlord's address book) -------------------------------------
 
 export const TenantView = z.object({
@@ -477,6 +500,7 @@ export const responseComponents = {
   LeaseBalance,
   RentSummary,
   TenantLease,
+  LeaseDocument,
   ArrearsList,
   TenantView,
   TenantDetail,

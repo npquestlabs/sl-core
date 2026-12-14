@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type {
+  ZodOpenApiContentObject,
   ZodOpenApiOperationObject,
   ZodOpenApiResponseObject,
 } from 'zod-openapi'
@@ -17,6 +18,8 @@ type Op = {
   query?: z.AnyZodObject
   headers?: z.AnyZodObject
   body?: z.ZodTypeAny
+  /** A non-JSON body (e.g. a multipart upload); replaces `body`. */
+  bodyContent?: ZodOpenApiContentObject
   /** Sits behind the strict auth rate limiter (20 requests / 15 min / IP). */
   authLimited?: boolean
   responses: Record<number, ZodOpenApiResponseObject>
@@ -40,6 +43,23 @@ export const ok = (
   schema: z.ZodTypeAny,
 ): ZodOpenApiResponseObject => ({ description, ...json(schema) })
 
+export const binary = { type: 'string', format: 'binary' } as const
+
+/** A file response: the raw bytes, with Content-Disposition naming the file. */
+export const fileResponse = (
+  description: string,
+  contentTypes: string[],
+): ZodOpenApiResponseObject => ({
+  description,
+  headers: {
+    'Content-Disposition': {
+      description: 'inline (view) or attachment (download), with the file name',
+      schema: { type: 'string' },
+    },
+  },
+  content: Object.fromEntries(contentTypes.map((t) => [t, { schema: binary }])),
+})
+
 export function op(o: Op): ZodOpenApiOperationObject {
   const who =
     o.access === 'public'
@@ -49,7 +69,8 @@ export function op(o: Op): ZodOpenApiOperationObject {
         : o.access.join(', ')
 
   const errors: Record<number, string> = {}
-  if (o.body || o.query || o.params || o.headers) errors[400] = STANDARD[400]
+  if (o.body || o.bodyContent || o.query || o.params || o.headers)
+    errors[400] = STANDARD[400]
   if (o.access !== 'public') errors[401] = STANDARD[401]
   if (Array.isArray(o.access)) errors[403] = STANDARD[403]
   if (o.authLimited) errors[429] = STANDARD[429]
@@ -71,7 +92,11 @@ export function op(o: Op): ZodOpenApiOperationObject {
     ...(o.params || o.query || o.headers
       ? { requestParams: { path: o.params, query: o.query, header: o.headers } }
       : {}),
-    ...(o.body ? { requestBody: { required: true, ...json(o.body) } } : {}),
+    ...(o.bodyContent
+      ? { requestBody: { required: true, content: o.bodyContent } }
+      : o.body
+        ? { requestBody: { required: true, ...json(o.body) } }
+        : {}),
     responses,
   }
 }
