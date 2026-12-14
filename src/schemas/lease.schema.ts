@@ -1,5 +1,6 @@
 // src/schemas/lease.schema.ts
 import { z } from 'zod'
+import { RentFrequency } from '../../generated/prisma'
 
 // --- Schema for Creating a New Lease ---
 export const CreateLeaseSchema = z
@@ -29,6 +30,8 @@ export const CreateLeaseSchema = z
       .int({ message: 'Notice period must be an integer' })
       .positive({ message: 'Notice period must be positive' }),
     rules: z.string().optional(), // Optional lease rules text
+    // How often rentAmount is charged; defaults to MONTHLY
+    rentFrequency: z.nativeEnum(RentFrequency).optional(),
   })
   .refine((data) => data.endsAt > data.startedAt, {
     message: 'End date must be after start date',

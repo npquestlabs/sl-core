@@ -18,4 +18,6 @@ export type StaffSummary = {
   activeTenants: number
   unitsWithExpiredLeases: number
   pendingMaintenanceRequests: number
+  leasesInArrears: number
+  totalArrears: string // money as a 2-decimal string
 }

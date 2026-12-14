@@ -185,6 +185,7 @@ export const renewLease = async (
         staffId: existingLease.staffId,
         rentAmount: existingLease.rentAmount, // Or allow new amount in input
         rentCurrency: existingLease.rentCurrency,
+        rentFrequency: existingLease.rentFrequency,
         noticePeriod: existingLease.noticePeriod,
       },
       include: {

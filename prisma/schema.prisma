@@ -82,22 +82,24 @@ model Unit {
 model Lease {
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
 
-  unitId         String       @map("unit_id") @db.Uuid
-  tenantId       String       @map("tenant_id") @db.Uuid
-  staffId        String       @map("staff_id") @db.Uuid
-  startedAt      DateTime     @map("started_at") @db.Timestamptz(6)
-  endsAt         DateTime     @map("ends_at") @db.Timestamptz(6)
-  rentAmount     Decimal      @map("rent_amount") @db.Decimal(18, 2)
-  rentCurrency   String       @default("GHS") @db.VarChar(3)
-  advanceSeconds Int?         @default(0) @map("advance_seconds")
-  documentUrl    String?      @map("document_url")
-  status         LeaseStatus? @default(ACTIVE)
+  unitId         String        @map("unit_id") @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  staffId        String        @map("staff_id") @db.Uuid
+  startedAt      DateTime      @map("started_at") @db.Timestamptz(6)
+  endsAt         DateTime      @map("ends_at") @db.Timestamptz(6)
+  rentAmount     Decimal       @map("rent_amount") @db.Decimal(18, 2)
+  rentCurrency   String        @default("GHS") @db.VarChar(3)
+  // rentAmount is charged once per period of this length, from startedAt
+  rentFrequency  RentFrequency @default(MONTHLY) @map("rent_frequency")
+  advanceSeconds Int?          @default(0) @map("advance_seconds")
+  documentUrl    String?       @map("document_url")
+  status         LeaseStatus?  @default(ACTIVE)
   rules          String?
-  noticePeriod   Int?         @default(30) @map("notice_period")
-  parentLeaseId  String?      @map("parent_lease_id") @db.Uuid
-  createdAt      DateTime?    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime?    @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  noticePeriod   Int?          @default(30) @map("notice_period")
+  parentLeaseId  String?       @map("parent_lease_id") @db.Uuid
+  createdAt      DateTime?     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime?     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(6)
 
   staff       Staff     @relation(fields: [staffId], references: [id], onUpdate: NoAction)
   tenant      Tenant    @relation(fields: [tenantId], references: [id], onUpdate: NoAction)
@@ -349,6 +351,13 @@ enum PaymentType {
   UTILITY
   MAINTENANCE
   DEPOSIT
+}
+
+enum RentFrequency {
+  MONTHLY
+  QUARTERLY
+  BIANNUAL
+  YEARLY
 }
 
 enum UnitType {

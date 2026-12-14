@@ -3,6 +3,7 @@ import z from 'zod'
 import { UpdateStaffSchema } from '../schemas/user.schema'
 import { LeaseStatus, MaintenanceStatus } from '../../generated/prisma'
 import { StaffSummary } from '../types'
+import { listArrears } from './rent.service'
 
 export const updateStaff = async (
   id: string,
@@ -91,11 +92,15 @@ export async function getSummary(staffId: string): Promise<StaffSummary> {
     }),
   ])
 
+  const arrears = await listArrears(staffId)
+
   return {
     totalUnits,
     totalComplexes,
     activeTenants,
     unitsWithExpiredLeases,
     pendingMaintenanceRequests,
+    leasesInArrears: arrears.total.leases,
+    totalArrears: arrears.total.overdue,
   }
 }

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import * as leaseService from '../services/lease.service'
+import * as rentService from '../services/rent.service'
 import { CreateLeaseInput, RenewLeaseInput } from '../schemas/lease.schema'
 
 /**
@@ -112,4 +113,16 @@ export const terminateLease = async (req: Request, res: Response) => {
   )
 
   return res.status(200).json(terminatedLease)
+}
+
+/** Rent schedule and balance for one lease (managing staff or the lease's tenant). */
+export const getLeaseBalance = async (req: Request, res: Response) => {
+  const balance = await rentService.getLeaseBalance(req.user!, req.params.leaseId)
+  return res.status(200).json(balance)
+}
+
+/** Active leases with overdue rent in the landlord's complexes, worst first. */
+export const listArrears = async (req: Request, res: Response) => {
+  const arrears = await rentService.listArrears(req.user!.staff!.id)
+  return res.status(200).json(arrears)
 }

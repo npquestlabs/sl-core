@@ -1,10 +1,18 @@
 import { Router } from 'express'
 import { authenticate, expect } from '../middlewares/auth.middleware'
-import { validateBody } from '../middlewares/validator.middleware'
+import {
+  validateBody,
+  validateParams,
+} from '../middlewares/validator.middleware'
+import { z } from 'zod'
 import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
 import * as leaseController from '../controllers/lease.controller'
 
 const router = Router()
+
+const LeaseIdParam = validateParams(
+  z.object({ leaseId: z.string().uuid('Invalid lease ID format') }),
+)
 
 router.use(authenticate)
 
@@ -17,11 +25,27 @@ router.post(
 
 router.get('/', expect(['Staff']), leaseController.listStaffLeases)
 
-router.get('/:leaseId', expect(['Staff', 'Tenant']), leaseController.getLease)
+// Must come before '/:leaseId' so 'arrears' isn't read as a lease id
+router.get('/arrears', expect(['Staff']), leaseController.listArrears)
+
+router.get(
+  '/:leaseId',
+  expect(['Staff', 'Tenant']),
+  LeaseIdParam,
+  leaseController.getLease,
+)
+
+router.get(
+  '/:leaseId/balance',
+  expect(['Staff', 'Tenant']),
+  LeaseIdParam,
+  leaseController.getLeaseBalance,
+)
 
 router.post(
   '/:leaseId/renew',
   expect(['Staff']),
+  LeaseIdParam,
   validateBody(RenewLeaseSchema),
   leaseController.renewLease,
 )
@@ -29,6 +53,7 @@ router.post(
 router.put(
   '/:leaseId/terminate',
   expect(['Staff']),
+  LeaseIdParam,
   leaseController.terminateLease,
 )
 
