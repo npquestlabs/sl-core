@@ -8,6 +8,7 @@ import {
   createComplexWithUnit,
   createUserAndLogin,
   daysFromNow,
+  addTenantContact,
 } from './helpers'
 
 const prefix = `pay_testrun_${faker.string.alphanumeric(6).toLowerCase()}`
@@ -20,6 +21,7 @@ let otherLeaseId: string
 const ref = () => `MOMO-${faker.string.alphanumeric(12).toUpperCase()}`
 
 async function setupLease(owner: Session, leaseTenant: Session) {
+  await addTenantContact(owner.token, leaseTenant)
   const { unit } = await createComplexWithUnit(owner.token)
   const res = await request(app)
     .post('/api/v1/leases')

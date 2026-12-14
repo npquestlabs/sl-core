@@ -6,15 +6,13 @@ export async function createOtp(
   otp: string,
   expiresInMinutes = 10,
 ) {
-  deleteOtpsForEmail(email)
   const expiresAt = addMinutes(new Date(), expiresInMinutes)
-  return prisma.otp.create({
-    data: {
-      email,
-      otp,
-      expiresAt,
-    },
-  })
+  // Old codes must be gone *before* the new one exists: run in order, atomically
+  const [, created] = await prisma.$transaction([
+    prisma.otp.deleteMany({ where: { email } }),
+    prisma.otp.create({ data: { email, otp, expiresAt } }),
+  ])
+  return created
 }
 
 export async function getValidOtp(email: string, otp: string) {
@@ -34,11 +32,5 @@ export async function markOtpUsed(id: string) {
   return prisma.otp.update({
     where: { id },
     data: { used: true },
-  })
-}
-
-async function deleteOtpsForEmail(email: string) {
-  return prisma.otp.deleteMany({
-    where: { email },
   })
 }

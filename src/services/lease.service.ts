@@ -3,6 +3,7 @@ import { prisma } from '../configs/prisma'
 import { AppError } from '../util/error'
 import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
 import { LeaseStatus, Prisma } from '../../generated/prisma'
+import { staffTenantScope } from './tenant.service'
 
 /**
  * Retrieves full lease details, including related unit, complex, tenant, and staff information.
@@ -78,8 +79,10 @@ export const createLease = async (
     )
   }
 
-  // Verify tenant exists
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } })
+  // The tenant must be in this landlord's address book (or already lease from them)
+  const tenant = await prisma.tenant.findFirst({
+    where: { id: tenantId, ...staffTenantScope(staffId) },
+  })
   if (!tenant) {
     throw new AppError('Tenant not found', 404)
   }

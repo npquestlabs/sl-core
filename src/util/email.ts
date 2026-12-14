@@ -236,3 +236,45 @@ export const sendOtpEmail = async (email: string, otp: string) => {
   }
   return sendEmail(mailOptions)
 }
+
+export const sendTenantInviteEmail = async (
+  email: string,
+  tenant: { firstName: string },
+  landlordName: string,
+  token: string,
+) => {
+  const subject = `${landlordName} invited you to ${config.appName}`
+  const inviteLink = `${config.tenantAppUrl}/accept-invite?token=${encodeURIComponent(token)}`
+
+  const textBody = `
+    Hi ${tenant.firstName},
+
+    ${landlordName} has added you as a tenant on ${config.appName}.
+    Set a password to see your lease, pay rent and report maintenance issues:
+
+    ${inviteLink}
+
+    This link expires in 7 days. If you were not expecting this, you can ignore this email.
+
+    ${config.appName}
+  `
+
+  const htmlContent = `
+    <p>Hi ${tenant.firstName},</p>
+    <p><strong>${landlordName}</strong> has added you as a tenant on ${config.appName}.</p>
+    <p>Set a password to see your lease, pay rent and report maintenance issues:</p>
+    <p style="text-align: center;"><a href="${inviteLink}" class="button">Accept invitation</a></p>
+    <p>If the button above doesn't work, copy and paste this link into your browser:</p>
+    <p><a href="${inviteLink}">${inviteLink}</a></p>
+    <p>This link expires in 7 days. If you were not expecting this, you can ignore this email.</p>
+    <p>Sincerely,<br>${config.appName}</p>
+  `
+
+  return sendEmail({
+    from: `"${config.appName}" <${config.appEmail}>`,
+    to: email,
+    subject,
+    text: textBody,
+    html: generateBaseHtml(subject, htmlContent),
+  })
+}

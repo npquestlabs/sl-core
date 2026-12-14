@@ -15,6 +15,19 @@ export const createUser = async (data: z.infer<typeof BaseUserSchema>) => {
   }
   const { staff, tenant, vendor, ...userData } = data
 
+  // A landlord may already have added this person as a tenant (no login yet):
+  // claim that record so they see the leases already attached to it.
+  const unclaimedTenant = tenant
+    ? await prisma.tenant.findFirst({
+        where: {
+          userId: null,
+          deletedAt: null,
+          email: { equals: data.email, mode: 'insensitive' },
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+    : null
+
   const createdUser = await prisma.user.create({
     data: {
       ...userData,
@@ -27,11 +40,10 @@ export const createUser = async (data: z.infer<typeof BaseUserSchema>) => {
         }),
       },
       tenant: {
-        ...(tenant && {
-          create: {
-            ...tenant,
-          },
-        }),
+        ...(tenant &&
+          (unclaimedTenant
+            ? { connect: { id: unclaimedTenant.id } }
+            : { create: { ...tenant, email: data.email } })),
       },
       vendor: {
         ...(vendor && {

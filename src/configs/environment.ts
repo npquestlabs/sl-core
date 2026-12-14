@@ -14,6 +14,7 @@ const variables = envSchema.parse({
   appEmailPassword: process.env.APP_EMAIL_PASS,
   paystackSecretKey: process.env.PAYSTACK_SECRET_KEY || undefined,
   paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL || undefined,
+  tenantAppUrl: process.env.TENANT_APP_URL || undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',') || [],
 })
 

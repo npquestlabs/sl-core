@@ -5,6 +5,8 @@ import {
   validateBody,
 } from '../middlewares/validator.middleware'
 import * as authController from '../controllers/auth.controller'
+import * as tenantController from '../controllers/tenant.controller'
+import { AcceptInviteSchema } from '../schemas/tenant.schema'
 import {
   LoginSchema,
   OAuthUserSchema,
@@ -72,6 +74,13 @@ router.post(
   validateBody(TokenSchema),
   transformTokenBody(OAuthUserSchema, 'oauth_completion'),
   authController.googleAuthCompleteRegistration,
+)
+
+// Tenant invited by a landlord sets their password (no login yet)
+router.post(
+  '/tenant-invites/accept',
+  validateBody(AcceptInviteSchema),
+  tenantController.acceptInvite,
 )
 
 router.get('/me', me)

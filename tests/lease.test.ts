@@ -8,6 +8,7 @@ import {
   createComplexWithUnit,
   createUserAndLogin,
   daysFromNow,
+  addTenantContact,
 } from './helpers'
 
 const prefix = `lease_testrun_${faker.string.alphanumeric(6).toLowerCase()}`
@@ -22,6 +23,8 @@ beforeAll(async () => {
   otherStaff = await createUserAndLogin(prefix, 'staff', '2')
   tenant = await createUserAndLogin(prefix, 'tenant')
   otherTenant = await createUserAndLogin(prefix, 'tenant', '2')
+  await addTenantContact(staff.token, tenant)
+  await addTenantContact(staff.token, otherTenant)
 })
 
 afterAll(async () => {

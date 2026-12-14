@@ -55,12 +55,31 @@ export async function cleanupByPrefix(prefix: string) {
   await prisma.complexAssignment.deleteMany({ where: { complexId: { in: complexIds } } })
   await prisma.complex.deleteMany({ where: { id: { in: complexIds } } })
   await prisma.staff.deleteMany({ where: { userId: { in: userIds } } })
-  await prisma.tenant.deleteMany({ where: { userId: { in: userIds } } })
+  await prisma.tenant.deleteMany({
+    where: {
+      OR: [{ userId: { in: userIds } }, { email: { startsWith: prefix } }],
+    },
+  })
   await prisma.vendor.deleteMany({ where: { userId: { in: userIds } } })
   await prisma.user.deleteMany({ where: { id: { in: userIds } } })
 }
 
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
+
+/** Landlord adds an existing tenant user to their address book (required before leasing). */
+export async function addTenantContact(
+  staffToken: string,
+  tenant: { user: { email: string } },
+) {
+  const res = await request(app)
+    .post('/api/v1/tenants')
+    .set(auth(staffToken))
+    .send({ firstName: 'Test', lastName: 'Tenant', email: tenant.user.email })
+  if (res.status !== 200 && res.status !== 201) {
+    throw new Error(`add tenant: ${res.status} ${res.text}`)
+  }
+  return res.body
+}
 
 export async function createComplexWithUnit(
   token: string,

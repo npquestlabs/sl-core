@@ -7,6 +7,7 @@ import staffRoutes from './staff.routes'
 import paymentRoutes from './payment.routes'
 import maintenanceRoutes from './maintenance.routes'
 import leaseRoutes from './lease.routes'
+import tenantRoutes from './tenant.routes'
 
 const router = express.Router()
 
@@ -22,5 +23,6 @@ router.use('/staff', staffRoutes)
 router.use('/payments', paymentRoutes)
 router.use('/maintenance', maintenanceRoutes)
 router.use('/leases', leaseRoutes)
+router.use('/tenants', tenantRoutes)
 
 export default router

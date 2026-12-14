@@ -12,6 +12,7 @@ import {
   createComplexWithUnit,
   createUserAndLogin,
   daysFromNow,
+  addTenantContact,
 } from './helpers'
 
 const prefix = `paystack_testrun_${faker.string.alphanumeric(6).toLowerCase()}`
@@ -79,6 +80,7 @@ beforeAll(async () => {
   staff = await createUserAndLogin(prefix, 'staff')
   tenant = await createUserAndLogin(prefix, 'tenant')
   otherTenant = await createUserAndLogin(prefix, 'tenant', '2')
+  await addTenantContact(staff.token, tenant)
   const { unit } = await createComplexWithUnit(staff.token)
   const lease = await request(app)
     .post('/api/v1/leases')

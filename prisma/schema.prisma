@@ -138,6 +138,7 @@ model Staff {
 
   leases      Lease[]
   assignments ComplexAssignment[]
+  tenants     StaffTenant[]
 
   @@map("staffs")
 }
@@ -149,7 +150,7 @@ model Tenant {
   lastName   String  @map("last_name") @db.VarChar(255)
   middleName String? @map("middle_name") @db.VarChar(255)
   phone      String? @db.VarChar(50)
-  email      String? @db.VarChar(50)
+  email      String? @db.VarChar(255)
 
   createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -157,9 +158,11 @@ model Tenant {
 
   userId String? @unique @map("user_id") @db.Uuid
 
-  user   User?   @relation(fields: [userId], references: [id])
-  leases Lease[]
+  user      User?         @relation(fields: [userId], references: [id])
+  leases    Lease[]
+  landlords StaffTenant[]
 
+  @@index([email], map: "tenants_idx_email")
   @@map("tenants")
 }
 
@@ -201,6 +204,21 @@ model ComplexAssignment {
 
   @@unique([staffId, complexId])
   @@map("complex_managers")
+}
+
+// A landlord's address book: which tenants each staff member has added.
+// Many-to-many: one tenant (a person, identified by email) can rent from several landlords.
+model StaffTenant {
+  staffId   String   @map("staff_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staff  Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, tenantId])
+  @@index([tenantId], map: "staff_tenants_idx_tenant_id")
+  @@map("staff_tenants")
 }
 
 // ----------------------------------------

@@ -7,7 +7,11 @@ import { AppError } from './error'
  * the purpose it accepts. Without this, all tokens share one secret and any of
  * them (e.g. a password-reset link) could be used as a login.
  */
-export type TokenPurpose = 'access' | 'email' | 'oauth_completion'
+export type TokenPurpose =
+  | 'access'
+  | 'email'
+  | 'oauth_completion'
+  | 'tenant_invite'
 
 type TokenClaims = { purpose: TokenPurpose }
 

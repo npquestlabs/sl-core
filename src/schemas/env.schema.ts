@@ -27,6 +27,7 @@ export default z.object({
   appEmailPassword: z.string(),
   paystackSecretKey: z.string().optional(),
   paymentCallbackUrl: z.string().url().optional(),
+  tenantAppUrl: z.string().url().default('http://localhost:3000'),
   allowedOrigins: z.array(z.string(), {
     required_error: 'ALLOWED ORIGINS is Mandatory',
   }),

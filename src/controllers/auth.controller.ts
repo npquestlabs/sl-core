@@ -16,6 +16,10 @@ import { createOtp, getValidOtp, markOtpUsed } from '../services/otp.service'
 import { logger } from '../configs/logger'
 import googleAuthConfig from '../configs/google'
 import { TokenSchema } from '../schemas/extras.schema'
+import { randomInt } from 'crypto'
+
+// 6-digit code from a cryptographically secure source
+const generateOtp = () => randomInt(100000, 1000000).toString()
 
 // Stage One: Accept email, send OTP
 export const registerStageOne = async (req: Request, res: Response) => {
@@ -26,7 +30,7 @@ export const registerStageOne = async (req: Request, res: Response) => {
       return res.status(409).json({ error: 'Email already exists' })
     }
     // Generate a 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
+    const otp = generateOtp()
     await Promise.all([createOtp(email, otp, 10), sendOtpEmail(email, otp)])
     const result = { message: 'Verification code sent to email.' }
     if (!envConfig.isProduction) {
@@ -46,7 +50,7 @@ export const registerStageOne = async (req: Request, res: Response) => {
 export async function resendVerificationCode(req: Request, res: Response) {
   try {
     const { email } = req.body as z.infer<typeof RegisterStageOneSchema>
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
+    const otp = generateOtp()
     await Promise.all([createOtp(email, otp), sendOtpEmail(email, otp)])
     res.status(200).json({ message: 'Verification code resent to email.' })
   } catch (error) {
