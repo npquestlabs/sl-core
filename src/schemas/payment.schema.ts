@@ -38,5 +38,16 @@ export const GetPaymentsQuerySchema = PaginationSchema.extend({
   to: z.coerce.date({ invalid_type_error: 'Invalid to date' }).optional(),
 })
 
+export const CheckoutSchema = z.object({
+  leaseId: z.string().uuid('Invalid lease ID format'),
+  amount: MoneySchema,
+  type: z.nativeEnum(PaymentType).default(PaymentType.RENT),
+})
+
+export const ReferenceParamSchema = z.object({
+  reference: z.string().min(1).max(255),
+})
+
+export type CheckoutInput = z.infer<typeof CheckoutSchema>
 export type CreatePaymentInput = z.infer<typeof CreatePaymentSchema>
 export type GetPaymentsQuery = z.infer<typeof GetPaymentsQuerySchema>

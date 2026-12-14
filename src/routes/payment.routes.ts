@@ -6,15 +6,34 @@ import {
   validateQuery,
 } from '../middlewares/validator.middleware'
 import {
+  CheckoutSchema,
   CreatePaymentSchema,
   GetPaymentsQuerySchema,
+  ReferenceParamSchema,
 } from '../schemas/payment.schema'
 import { IdParamSchema } from '../schemas/extras.schema'
 import * as paymentController from '../controllers/payment.controller'
 
 const router = Router()
 
+// Public: called by Paystack's servers, verified by HMAC signature
+router.post('/webhooks/paystack', paymentController.paystackWebhook)
+
 router.use(authenticate)
+
+router.post(
+  '/checkout',
+  expect(['Tenant']),
+  validateBody(CheckoutSchema),
+  paymentController.startCheckout,
+)
+
+router.get(
+  '/verify/:reference',
+  expect(['Staff', 'Tenant']),
+  validateParams(ReferenceParamSchema),
+  paymentController.verifyPayment,
+)
 
 router.post(
   '/',

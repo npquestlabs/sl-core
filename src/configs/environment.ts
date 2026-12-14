@@ -12,6 +12,8 @@ const variables = envSchema.parse({
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
   appEmail: process.env.APP_EMAIL,
   appEmailPassword: process.env.APP_EMAIL_PASS,
+  paystackSecretKey: process.env.PAYSTACK_SECRET_KEY || undefined,
+  paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL || undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',') || [],
 })
 

@@ -51,7 +51,14 @@ app.use(limiterConfig)
 app.use(dnsPrefetchControl())
 
 // Body parser middleware
-app.use(bodyParser.json()) // Parse JSON request bodies
+// Parse JSON bodies, keeping the raw bytes for webhook signature checks
+app.use(
+  bodyParser.json({
+    verify: (req, _res, buf) => {
+      ;(req as express.Request).rawBody = buf
+    },
+  }),
+)
 app.use(bodyParser.urlencoded({ extended: true })) // Parse URL-encoded request bodies
 
 // HTTP Parameter Pollution Protection middleware

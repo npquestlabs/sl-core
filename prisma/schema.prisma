@@ -216,7 +216,7 @@ model Payment {
   type           PaymentType
   dueDate        DateTime       @map("due_date") @db.Timestamptz(6)
   paidAt         DateTime?      @default(now()) @map("paid_at") @db.Timestamptz(6)
-  method         PaymentMethod
+  method         PaymentMethod?
   paymentStatus  PaymentStatus? @default(PENDING) @map("payment_status")
   transactionRef String?        @unique @map("transaction_ref") @db.VarChar(255)
   feeAmount      Decimal?       @map("fee_amount") @db.Decimal(18, 2)
