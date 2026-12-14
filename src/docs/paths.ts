@@ -28,7 +28,11 @@ import {
   UpdateComplexSchema,
 } from '../schemas/complex.schema'
 import { CreateUnitSchema, UpdateUnitSchema } from '../schemas/unit.schema'
-import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
+import {
+  CreateLeaseSchema,
+  MyLeasesQuerySchema,
+  RenewLeaseSchema,
+} from '../schemas/lease.schema'
 import {
   AcceptInviteSchema,
   AddTenantSchema,
@@ -453,8 +457,21 @@ const leasePaths: ZodOpenApiPathsObject = {
     get: op({
       tag: 'Leases',
       summary: 'Leases across complexes I manage',
+      description:
+        'Includes ended leases (terminated, expired, renewed) as history.',
       access: ['Staff'],
       responses: { 200: ok('Leases, newest first', z.array(S.LeaseDetail)) },
+    }),
+  },
+  '/leases/mine': {
+    get: op({
+      tag: 'Leases',
+      summary: 'My leases (tenant home screen)',
+      description:
+        "Every lease I hold, across all landlords: current first, then upcoming, then history. Each comes with the unit, the landlord's contact details and what I owe next. Terminated leases are included because they can still have arrears.",
+      access: ['Tenant'],
+      query: MyLeasesQuerySchema,
+      responses: { 200: ok('My leases', z.array(S.TenantLease)) },
     }),
   },
   '/leases/arrears': {

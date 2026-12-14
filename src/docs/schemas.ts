@@ -233,6 +233,9 @@ export const Lease = z.object({
   rules: z.string().nullable(),
   noticePeriod: z.number().int().nullable(),
   parentLeaseId: id.nullable().describe('Set when this lease renews another'),
+  terminatedAt: date
+    .nullable()
+    .describe('Set when ended early; terminated leases are kept, not deleted'),
   ...timestamps,
 })
 
@@ -278,6 +281,43 @@ export const LeaseBalance = z
   .describe(
     'Derived on every request from the lease terms and completed payments; never stored',
   )
+
+export const RentSummary = z.object({
+  currency,
+  balance: money.describe('Charged so far − paid. Negative means credit'),
+  dueNow: money.describe('Unpaid rent on periods already due'),
+  overdue: money.describe('Unpaid rent past the grace period'),
+  paidThrough: date.nullable().describe('Rent is fully paid up to here'),
+  nextPayment: z
+    .object({ dueDate: date, amount: money })
+    .nullable()
+    .describe('First period not fully paid; null when all paid'),
+})
+
+export const TenantLease = Lease.omit({ staffId: true }).extend({
+  unit: z.object({
+    id,
+    label: z.string(),
+    type: z.nativeEnum(UnitType).nullable(),
+    complex: z.object({
+      id,
+      name: z.string(),
+      address: z.string().nullable(),
+      cityName: z.string(),
+    }),
+  }),
+  landlord: z
+    .object({
+      firstName: z.string(),
+      lastName: z.string(),
+      phone: z.string().nullable(),
+      email: z.string().email(),
+    })
+    .describe('Who manages this lease: contact details only'),
+  rent: RentSummary.describe(
+    'Headline figures; per-period detail is at GET /leases/{leaseId}/balance',
+  ),
+})
 
 export const ArrearsList = z.object({
   data: z.array(
@@ -435,6 +475,8 @@ export const responseComponents = {
   Lease,
   LeaseDetail,
   LeaseBalance,
+  RentSummary,
+  TenantLease,
   ArrearsList,
   TenantView,
   TenantDetail,

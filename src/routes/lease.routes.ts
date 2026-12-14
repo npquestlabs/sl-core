@@ -3,9 +3,14 @@ import { authenticate, expect } from '../middlewares/auth.middleware'
 import {
   validateBody,
   validateParams,
+  validateQuery,
 } from '../middlewares/validator.middleware'
 import { z } from 'zod'
-import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
+import {
+  CreateLeaseSchema,
+  MyLeasesQuerySchema,
+  RenewLeaseSchema,
+} from '../schemas/lease.schema'
 import * as leaseController from '../controllers/lease.controller'
 
 const router = Router()
@@ -25,7 +30,13 @@ router.post(
 
 router.get('/', expect(['Staff']), leaseController.listStaffLeases)
 
-// Must come before '/:leaseId' so 'arrears' isn't read as a lease id
+// '/arrears' and '/mine' must come before '/:leaseId', or they'd be read as ids
+router.get(
+  '/mine',
+  expect(['Tenant']),
+  validateQuery(MyLeasesQuerySchema),
+  leaseController.listMyLeases,
+)
 router.get('/arrears', expect(['Staff']), leaseController.listArrears)
 
 router.get(

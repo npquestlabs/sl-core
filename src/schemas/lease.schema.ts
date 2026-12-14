@@ -1,6 +1,6 @@
 // src/schemas/lease.schema.ts
 import { z } from 'zod'
-import { RentFrequency } from '../../generated/prisma'
+import { LeaseStatus, RentFrequency } from '../../generated/prisma'
 
 // --- Schema for Creating a New Lease ---
 export const CreateLeaseSchema = z
@@ -53,5 +53,10 @@ export const RenewLeaseSchema = z.object({
 })
 
 // Optional: Define the type for better type safety in services
+export const MyLeasesQuerySchema = z.object({
+  status: z.nativeEnum(LeaseStatus).optional(),
+})
+
+export type MyLeasesQuery = z.infer<typeof MyLeasesQuerySchema>
 export type CreateLeaseInput = z.infer<typeof CreateLeaseSchema>
 export type RenewLeaseInput = z.infer<typeof RenewLeaseSchema>

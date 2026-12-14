@@ -31,8 +31,7 @@ type LeaseTerms = {
   endsAt: Date
   rentAmount: Prisma.Decimal
   rentFrequency: Prisma.LeaseGetPayload<object>['rentFrequency']
-  status: LeaseStatus | null
-  deletedAt: Date | null
+  terminatedAt: Date | null
 }
 
 function scheduleFor(lease: LeaseTerms, rentPaid: Prisma.Decimal, now: Date) {
@@ -42,8 +41,8 @@ function scheduleFor(lease: LeaseTerms, rentPaid: Prisma.Decimal, now: Date) {
       endsAt: lease.endsAt,
       rentAmount: lease.rentAmount,
       rentFrequency: lease.rentFrequency,
-      // Terminating a lease stamps deletedAt: no rent after that moment
-      terminatedAt: lease.status === LeaseStatus.TERMINATED ? lease.deletedAt : null,
+      // No rent is charged for periods starting after an early termination
+      terminatedAt: lease.terminatedAt,
     },
     rentPaid,
     now,
@@ -77,14 +76,17 @@ function serialize(r: RentSchedule) {
   }
 }
 
-export async function getLeaseBalance(user: LocalUser, leaseId: string, now = new Date()) {
+export async function getLeaseBalance(
+  user: LocalUser,
+  leaseId: string,
+  now = new Date(),
+) {
   const access: Prisma.LeaseWhereInput[] = []
   if (user.staff) access.push(leaseInManagedComplex(user.staff.id))
   if (user.tenant) access.push({ tenantId: user.tenant.id })
 
-  // Terminated leases are soft-deleted but still have a balance (arrears), so no deletedAt filter
   const lease = await prisma.lease.findFirst({
-    where: { id: leaseId, OR: access },
+    where: { id: leaseId, deletedAt: null, OR: access },
   })
   if (!lease) throw new AppError('Lease not found or access denied', 404)
 
@@ -118,13 +120,20 @@ export async function listArrears(staffId: string, now = new Date()) {
       ...leaseInManagedComplex(staffId),
     },
     include: {
-      tenant: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      tenant: {
+        select: { id: true, firstName: true, lastName: true, phone: true },
+      },
       unit: {
-        select: { id: true, label: true, complex: { select: { id: true, name: true } } },
+        select: {
+          id: true,
+          label: true,
+          complex: { select: { id: true, name: true } },
+        },
       },
     },
   })
-  if (leases.length === 0) return { data: [], total: { leases: 0, overdue: '0.00' } }
+  if (leases.length === 0)
+    return { data: [], total: { leases: 0, overdue: '0.00' } }
 
   const paidByLease = await prisma.payment.groupBy({
     by: ['leaseId'],
@@ -141,11 +150,16 @@ export async function listArrears(staffId: string, now = new Date()) {
     .filter(({ schedule }) => schedule.overdue.greaterThan(0))
     .sort((a, b) => b.schedule.overdue.comparedTo(a.schedule.overdue))
 
-  const totalOverdue = rows.reduce((acc, r) => acc.plus(r.schedule.overdue), new Decimal(0))
+  const totalOverdue = rows.reduce(
+    (acc, r) => acc.plus(r.schedule.overdue),
+    new Decimal(0),
+  )
 
   return {
     data: rows.map(({ lease, schedule }) => {
-      const oldestOverdue = schedule.periods.find((p) => p.status === 'OVERDUE')!
+      const oldestOverdue = schedule.periods.find(
+        (p) => p.status === 'OVERDUE',
+      )!
       return {
         leaseId: lease.id,
         tenant: lease.tenant,
@@ -155,9 +169,48 @@ export async function listArrears(staffId: string, now = new Date()) {
         overdue: money(schedule.overdue),
         dueNow: money(schedule.dueNow),
         overdueSince: oldestOverdue.dueDate,
-        overduePeriods: schedule.periods.filter((p) => p.status === 'OVERDUE').length,
+        overduePeriods: schedule.periods.filter((p) => p.status === 'OVERDUE')
+          .length,
       }
     }),
     total: { leases: rows.length, overdue: money(totalOverdue) },
   }
+}
+
+/**
+ * The headline rent figures for several leases at once (no per-period detail;
+ * that's what getLeaseBalance is for). Two queries however many leases.
+ */
+export async function rentSummaries(
+  leases: (LeaseTerms & { id: string; rentCurrency: string })[],
+  now = new Date(),
+) {
+  const paidByLease = await prisma.payment.groupBy({
+    by: ['leaseId'],
+    where: { leaseId: { in: leases.map((l) => l.id) }, ...countedRentPayment },
+    _sum: { amount: true },
+  })
+  const paid = new Map(paidByLease.map((p) => [p.leaseId, p._sum.amount]))
+
+  return new Map(
+    leases.map((lease) => {
+      const s = scheduleFor(lease, paid.get(lease.id) ?? new Decimal(0), now)
+      return [
+        lease.id,
+        {
+          currency: lease.rentCurrency,
+          balance: money(s.balance),
+          dueNow: money(s.dueNow),
+          overdue: money(s.overdue),
+          paidThrough: s.paidThrough,
+          nextPayment: s.nextPayment
+            ? {
+                dueDate: s.nextPayment.dueDate,
+                amount: money(s.nextPayment.amount),
+              }
+            : null,
+        },
+      ]
+    }),
+  )
 }

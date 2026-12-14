@@ -4,6 +4,7 @@ import { AppError } from '../util/error'
 import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
 import { LeaseStatus, Prisma } from '../../generated/prisma'
 import { staffTenantScope } from './tenant.service'
+import { rentSummaries } from './rent.service'
 
 /**
  * Retrieves full lease details, including related unit, complex, tenant, and staff information.
@@ -231,7 +232,8 @@ export const listLeasesForStaff = async (staffId: string) => {
 }
 
 /**
- * Terminates a lease by setting its status to TERMINATED and marking it as deleted.
+ * Ends a lease early. The lease is kept (it's a record, and may still have
+ * arrears): termination is a status and a date, not a delete.
  */
 export const terminateLease = async (leaseId: string, staffId: string) => {
   // Use findFirst with a nested condition to check for permissions before updating
@@ -263,7 +265,7 @@ export const terminateLease = async (leaseId: string, staffId: string) => {
     where: { id: leaseId },
     data: {
       status: 'TERMINATED',
-      deletedAt: new Date(),
+      terminatedAt: new Date(),
     },
   })
 
@@ -277,4 +279,73 @@ export async function countLeases(where: Prisma.LeaseWhereInput = {}) {
   return prisma.lease.count({
     where,
   })
+}
+
+/** Where a lease sits on a tenant's home screen: now, next, or history. */
+function tenantLeaseRank(
+  lease: { status: LeaseStatus | null; startedAt: Date },
+  now: Date,
+) {
+  const status = lease.status ?? LeaseStatus.ACTIVE
+  if (status === LeaseStatus.ACTIVE && lease.startedAt <= now) return 0 // where I live
+  if (status === LeaseStatus.ACTIVE || status === LeaseStatus.PENDING) return 1 // upcoming
+  return 2 // renewed, expired, terminated
+}
+
+/**
+ * A tenant's own leases, across every landlord, with what they need on a home
+ * screen: where, who to call, and what they owe next. Not paginated: one
+ * person's leases are a short list.
+ */
+export async function listLeasesForTenant(
+  tenantId: string,
+  filter: { status?: LeaseStatus } = {},
+  now = new Date(),
+) {
+  const leases = await prisma.lease.findMany({
+    where: {
+      tenantId,
+      deletedAt: null,
+      ...(filter.status ? { status: filter.status } : {}),
+    },
+    orderBy: { startedAt: 'desc' },
+    omit: { staffId: true, deletedAt: true },
+    include: {
+      unit: {
+        select: {
+          id: true,
+          label: true,
+          type: true,
+          complex: {
+            select: { id: true, name: true, address: true, cityName: true },
+          },
+        },
+      },
+      // Only what a tenant needs to reach their landlord; nothing else about them
+      staff: {
+        select: {
+          firstName: true,
+          lastName: true,
+          phone: true,
+          user: { select: { email: true } },
+        },
+      },
+    },
+  })
+
+  const rent = await rentSummaries(leases, now)
+
+  // Stable sort: within a group, the newest-first order from the query holds
+  return leases
+    .sort((a, b) => tenantLeaseRank(a, now) - tenantLeaseRank(b, now))
+    .map(({ staff, ...lease }) => ({
+      ...lease,
+      landlord: {
+        firstName: staff.firstName,
+        lastName: staff.lastName,
+        phone: staff.phone,
+        email: staff.user.email,
+      },
+      rent: rent.get(lease.id)!,
+    }))
 }
