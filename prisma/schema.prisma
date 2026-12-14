@@ -138,9 +138,10 @@ model Staff {
   userId String @unique @map("user_id") @db.Uuid
   user   User   @relation(fields: [userId], references: [id])
 
-  leases      Lease[]
-  assignments ComplexAssignment[]
-  tenants     StaffTenant[]
+  leases        Lease[]
+  assignments   ComplexAssignment[]
+  tenants       StaffTenant[]
+  payoutAccount PayoutAccount?
 
   @@map("staffs")
 }
@@ -223,6 +224,27 @@ model StaffTenant {
   @@map("staff_tenants")
 }
 
+// Where a landlord receives online rent. The full account details live at Paystack;
+// we keep only what we need to route money and show the landlord which account it is.
+model PayoutAccount {
+  id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+
+  staffId            String            @unique @map("staff_id") @db.Uuid
+  subaccountCode     String            @unique @map("subaccount_code") @db.VarChar(100)
+  type               PayoutAccountType
+  bankCode           String            @map("bank_code") @db.VarChar(50)
+  bankName           String            @map("bank_name") @db.VarChar(255)
+  accountNumberLast4 String            @map("account_number_last4") @db.VarChar(4)
+  accountName        String?           @map("account_name") @db.VarChar(255)
+  currency           String            @default("GHS") @db.VarChar(3)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@map("payout_accounts")
+}
+
 // ----------------------------------------
 // Transactional & Utility Models
 // ----------------------------------------
@@ -230,20 +252,25 @@ model StaffTenant {
 model Payment {
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
 
-  leaseId        String         @map("lease_id") @db.Uuid
-  amount         Decimal        @db.Decimal(18, 2)
-  currency       String         @default("GHS") @db.VarChar(3)
-  type           PaymentType
-  dueDate        DateTime       @map("due_date") @db.Timestamptz(6)
-  paidAt         DateTime?      @default(now()) @map("paid_at") @db.Timestamptz(6)
-  method         PaymentMethod?
-  paymentStatus  PaymentStatus? @default(PENDING) @map("payment_status")
-  transactionRef String?        @unique @map("transaction_ref") @db.VarChar(255)
-  feeAmount      Decimal?       @map("fee_amount") @db.Decimal(18, 2)
-  receiptUrl     String?        @map("receipt_url") @db.VarChar(1023)
-  createdAt      DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime?      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt      DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  leaseId              String         @map("lease_id") @db.Uuid
+  amount               Decimal        @db.Decimal(18, 2)
+  currency             String         @default("GHS") @db.VarChar(3)
+  type                 PaymentType
+  dueDate              DateTime       @map("due_date") @db.Timestamptz(6)
+  paidAt               DateTime?      @default(now()) @map("paid_at") @db.Timestamptz(6)
+  method               PaymentMethod?
+  paymentStatus        PaymentStatus? @default(PENDING) @map("payment_status")
+  transactionRef       String?        @unique @map("transaction_ref") @db.VarChar(255)
+  feeAmount            Decimal?       @map("fee_amount") @db.Decimal(18, 2)
+  receiptUrl           String?        @map("receipt_url") @db.VarChar(1023)
+  // Paystack subaccount the money was routed to (online payments only)
+  settlementSubaccount String?        @map("settlement_subaccount") @db.VarChar(100)
+  // Processing fee the tenant paid on top of `amount` (online payments). `amount` is what
+  // counts towards rent; Paystack charged amount + tenantFee.
+  tenantFee            Decimal?       @map("tenant_fee") @db.Decimal(18, 2)
+  createdAt            DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime?      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?      @map("deleted_at") @db.Timestamptz(6)
 
   lease Lease @relation(fields: [leaseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -351,6 +378,11 @@ enum PaymentType {
   UTILITY
   MAINTENANCE
   DEPOSIT
+}
+
+enum PayoutAccountType {
+  BANK
+  MOBILE_MONEY
 }
 
 enum RentFrequency {

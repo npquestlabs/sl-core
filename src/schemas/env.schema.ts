@@ -26,6 +26,8 @@ export default z.object({
   appEmail: z.string(),
   appEmailPassword: z.string(),
   paystackSecretKey: z.string().optional(),
+  // Paystack's processing fee (percent); tenants pay it on top of rent
+  paystackFeePercent: z.coerce.number().min(0).max(10).default(1.95),
   paymentCallbackUrl: z.string().url().optional(),
   tenantAppUrl: z.string().url().default('http://localhost:3000'),
   allowedOrigins: z.array(z.string(), {

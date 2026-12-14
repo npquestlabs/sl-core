@@ -14,6 +14,8 @@ import {
   Prisma,
 } from '../../generated/prisma'
 import * as paystack from './paystack.service'
+import { payoutAccountForLease } from './payout.service'
+import envConfig from '../configs/environment'
 import { LocalUser, PaginatedResponse } from '../types'
 
 const paymentInclude = {
@@ -193,32 +195,57 @@ export async function startCheckout(user: LocalUser, input: CheckoutInput) {
     throw new AppError('Online payments are not configured', 503)
   }
 
+  // Money goes straight to the complex owner's account, never to the platform
+  const payout = await payoutAccountForLease(lease.id)
+  if (!payout) {
+    throw new AppError(
+      "Your landlord hasn't set up online payments yet. Please pay them directly.",
+      409,
+    )
+  }
+
+  // The tenant pays Paystack's fee on top, so the landlord receives the full amount
+  const { amount, fee, total } = paystack.grossUpForFee(
+    new Prisma.Decimal(input.amount.toFixed(2)),
+    envConfig.paystackFeePercent,
+  )
+
   const reference = `sl_${crypto.randomUUID()}`
   const payment = await prisma.payment.create({
     data: {
       leaseId: lease.id,
-      amount: new Prisma.Decimal(input.amount.toFixed(2)),
+      amount, // what counts towards rent
+      tenantFee: fee,
       currency: lease.rentCurrency,
       type: input.type,
       dueDate: new Date(),
       paidAt: null,
       paymentStatus: PaymentStatus.PENDING,
       transactionRef: reference,
+      settlementSubaccount: payout.subaccountCode,
     },
   })
 
   try {
     const checkout = await paystack.initializeTransaction({
       email: user.email,
-      amount: payment.amount.toString(),
+      amount: total.toFixed(2),
       currency: payment.currency,
       reference,
+      subaccount: payout.subaccountCode,
       metadata: { paymentId: payment.id, leaseId: lease.id },
     })
     return {
       paymentId: payment.id,
       reference,
       authorizationUrl: checkout.authorization_url,
+      // Show this to the tenant before they pay
+      breakdown: {
+        currency: payment.currency,
+        amount: amount.toFixed(2),
+        fee: fee.toFixed(2),
+        total: total.toFixed(2),
+      },
     }
   } catch (error) {
     await prisma.payment.update({
@@ -256,7 +283,9 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
   let next: Prisma.PaymentUpdateManyMutationInput | null = null
 
   if (tx.status === 'success') {
-    const amountMatches = tx.amount === paystack.toSubunit(payment.amount.toString())
+    // Paystack charged rent + the fee the tenant agreed to pay on top
+    const expectedTotal = payment.amount.plus(payment.tenantFee ?? 0)
+    const amountMatches = tx.amount === paystack.toSubunit(expectedTotal.toString())
     const currencyMatches = tx.currency === payment.currency
     if (amountMatches && currencyMatches) {
       next = {

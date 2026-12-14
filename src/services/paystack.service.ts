@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { Prisma } from '../../generated/prisma'
 import envConfig from '../configs/environment'
 import { AppError } from '../util/error'
 import { logger } from '../configs/logger'
@@ -30,7 +31,15 @@ function secretKey(): string {
   return envConfig.paystackSecretKey
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * @param userError when set, a 4xx from Paystack means the user's input was wrong
+ *   (e.g. an invalid account number): answer 400 with this message instead of 502.
+ */
+async function call<T>(
+  path: string,
+  init: RequestInit = {},
+  userError?: string,
+): Promise<T> {
   let res: Response
   try {
     res = await fetch(BASE_URL + path, {
@@ -54,6 +63,13 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     data?: T
   } | null
 
+  if (userError && res.status >= 400 && res.status < 500) {
+    logger.warn('Paystack rejected user input', { path, status: res.status, body })
+    throw new AppError(
+      body?.message ? `${userError}: ${body.message}` : userError,
+      400,
+    )
+  }
   if (!res.ok || !body?.status || !body.data) {
     logger.error('Paystack error response', { path, status: res.status, body })
     throw new AppError('Payment provider rejected the request', 502)
@@ -71,6 +87,8 @@ export async function initializeTransaction(input: {
   currency: string
   reference: string
   metadata?: Record<string, unknown>
+  /** Landlord's subaccount: Paystack settles the money straight to them */
+  subaccount?: string
 }) {
   return call<{ authorization_url: string; access_code: string; reference: string }>(
     '/transaction/initialize',
@@ -79,6 +97,12 @@ export async function initializeTransaction(input: {
       body: JSON.stringify({
         email: input.email,
         amount: toSubunit(input.amount),
+        ...(input.subaccount && {
+          subaccount: input.subaccount,
+          // Paystack deducts its fee from the subaccount's share; the tenant has
+          // already paid that fee on top (see grossUpForFee), so the landlord nets the rent.
+          bearer: 'subaccount',
+        }),
         currency: input.currency,
         reference: input.reference,
         callback_url: envConfig.paymentCallbackUrl,
@@ -110,4 +134,96 @@ export function isValidWebhookSignature(
   const a = Buffer.from(expected)
   const b = Buffer.from(signature)
   return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+// ---------------------------------------------------------------------------
+// Fees: the tenant pays Paystack's fee on top of the rent
+// ---------------------------------------------------------------------------
+
+/**
+ * Paystack takes `percent` of whatever is charged. To leave the landlord with
+ * exactly `amount`, charge amount / (1 - percent), rounded UP to the pesewa.
+ */
+export function grossUpForFee(amount: Prisma.Decimal, percent: number) {
+  const Decimal = Prisma.Decimal
+  const totalSubunits = amount
+    .times(100)
+    .dividedBy(new Decimal(1).minus(new Decimal(percent).dividedBy(100)))
+    .ceil()
+  const total = totalSubunits.dividedBy(100)
+  return { amount, fee: total.minus(amount), total }
+}
+
+// ---------------------------------------------------------------------------
+// Landlord payouts: banks, subaccounts
+// ---------------------------------------------------------------------------
+
+export type PaystackBank = { name: string; code: string; type: string; active?: boolean }
+export type BankListType = 'bank' | 'mobile_money'
+
+// Paystack's type names for Ghana: GhIPSS is the interbank network
+const PAYSTACK_BANK_TYPE: Record<BankListType, string> = {
+  bank: 'ghipss',
+  mobile_money: 'mobile_money',
+}
+
+/**
+ * The bank/MoMo provider list barely changes, so it is cached in memory for a day.
+ * Per-server state, but harmless: a cache miss just costs one extra request.
+ */
+const BANK_CACHE_MS = 24 * 60 * 60 * 1000
+const bankCache = new Map<BankListType, { expires: number; banks: PaystackBank[] }>()
+
+export async function listBanks(type: BankListType): Promise<PaystackBank[]> {
+  const cached = bankCache.get(type)
+  if (cached && cached.expires > Date.now()) return cached.banks
+
+  const banks = await call<PaystackBank[]>(
+    `/bank?currency=GHS&type=${PAYSTACK_BANK_TYPE[type]}`,
+  )
+  const active = banks
+    .filter((b) => b.active !== false)
+    .map(({ name, code, type }) => ({ name, code, type }))
+  bankCache.set(type, { expires: Date.now() + BANK_CACHE_MS, banks: active })
+  return active
+}
+
+export const clearBankCache = () => bankCache.clear()
+
+type SubaccountInput = {
+  businessName: string
+  bankCode: string
+  accountNumber: string
+  email: string
+}
+
+type PaystackSubaccount = {
+  subaccount_code: string
+  account_name?: string | null
+  settlement_bank?: string
+}
+
+const subaccountBody = (input: SubaccountInput) =>
+  JSON.stringify({
+    business_name: input.businessName,
+    settlement_bank: input.bankCode,
+    account_number: input.accountNumber,
+    percentage_charge: 0, // no platform fee: the landlord gets everything
+    primary_contact_email: input.email,
+  })
+
+export function createSubaccount(input: SubaccountInput) {
+  return call<PaystackSubaccount>(
+    '/subaccount',
+    { method: 'POST', body: subaccountBody(input) },
+    'Paystack could not verify this account',
+  )
+}
+
+export function updateSubaccount(code: string, input: SubaccountInput) {
+  return call<PaystackSubaccount>(
+    `/subaccount/${encodeURIComponent(code)}`,
+    { method: 'PUT', body: subaccountBody(input) },
+    'Paystack could not verify this account',
+  )
 }

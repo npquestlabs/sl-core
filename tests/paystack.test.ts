@@ -70,7 +70,13 @@ async function checkout(amount = 1500.5) {
     .set(auth(tenant.token))
     .send({ leaseId, amount })
   expect(res.status).toBe(201)
-  return res.body as { paymentId: string; reference: string; authorizationUrl: string }
+  const body = res.body as {
+    paymentId: string
+    reference: string
+    authorizationUrl: string
+    breakdown: { amount: string; fee: string; total: string; currency: string }
+  }
+  return { ...body, charged: Math.round(Number(body.breakdown.total) * 100) }
 }
 
 const statusOf = async (id: string) =>
@@ -94,6 +100,16 @@ beforeAll(async () => {
       noticePeriod: 30,
     })
   leaseId = lease.body.id
+  await prisma.payoutAccount.create({
+    data: {
+      staffId: staff.user.staff!.id,
+      subaccountCode: `ACCT_${prefix}`,
+      type: 'MOBILE_MONEY',
+      bankCode: 'MTN',
+      bankName: 'MTN Mobile Money',
+      accountNumberLast4: '4567',
+    },
+  })
 })
 
 afterEach(() => fetchMock.mockReset())
@@ -117,7 +133,7 @@ describe('POST /payments/checkout', () => {
     expect(String(url)).toBe('https://api.paystack.co/transaction/initialize')
     const sent = JSON.parse(String((init as RequestInit).body))
     expect(sent).toMatchObject({
-      amount: 150050,
+      amount: 153035, // 1500.50 rent + 29.85 fee, in pesewas
       currency: 'GHS',
       reference: res.reference,
       email: tenant.user.email,
@@ -160,18 +176,18 @@ describe('POST /payments/checkout', () => {
 
 describe('Paystack webhook', () => {
   it('rejects a bad signature and changes nothing', async () => {
-    const { paymentId, reference } = await checkout()
-    await sendWebhook(success(reference, 150050), 'forged-signature').expect(401)
-    await sendWebhook(success(reference, 150050), undefined).expect(200) // sanity: valid one works
+    const { paymentId, reference, charged } = await checkout()
+    await sendWebhook(success(reference, charged), 'forged-signature').expect(401)
+    await sendWebhook(success(reference, charged), undefined).expect(200) // sanity: valid one works
     expect(await statusOf(paymentId)).toBe('COMPLETED')
   })
 
   it('rejects a body that was tampered with after signing', async () => {
-    const { paymentId, reference } = await checkout()
+    const { paymentId, reference, charged } = await checkout()
     const raw = JSON.stringify(success(reference, 1))
     const sig = crypto
       .createHmac('sha512', envConfig.paystackSecretKey!)
-      .update(JSON.stringify(success(reference, 150050)))
+      .update(JSON.stringify(success(reference, charged)))
       .digest('hex')
     await request(app)
       .post('/api/v1/payments/webhooks/paystack')
@@ -183,8 +199,8 @@ describe('Paystack webhook', () => {
   })
 
   it('charge.success completes the payment with method, fee and paid date', async () => {
-    const { paymentId, reference } = await checkout()
-    await sendWebhook(success(reference, 150050)).expect(200)
+    const { paymentId, reference, charged } = await checkout()
+    await sendWebhook(success(reference, charged)).expect(200)
 
     const p = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
     expect(p.paymentStatus).toBe('COMPLETED')
@@ -194,13 +210,13 @@ describe('Paystack webhook', () => {
   })
 
   it('duplicate webhooks are harmless (Paystack retries)', async () => {
-    const { paymentId, reference } = await checkout()
-    await sendWebhook(success(reference, 150050)).expect(200)
+    const { paymentId, reference, charged } = await checkout()
+    await sendWebhook(success(reference, charged)).expect(200)
     const first = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
 
     await Promise.all(
       Array.from({ length: 4 }, () =>
-        sendWebhook(success(reference, 150050, { paid_at: '2030-01-01T00:00:00.000Z' })),
+        sendWebhook(success(reference, charged, { paid_at: '2030-01-01T00:00:00.000Z' })),
       ),
     )
     const after = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
@@ -209,18 +225,18 @@ describe('Paystack webhook', () => {
   })
 
   it('a success with the wrong amount marks the payment FAILED', async () => {
-    const { paymentId, reference } = await checkout(1500.5)
+    const { paymentId, reference, charged } = await checkout(1500.5)
     await sendWebhook(success(reference, 100)).expect(200)
     expect(await statusOf(paymentId)).toBe('FAILED')
   })
 
   it('a late success cannot resurrect a failed payment (out-of-order events)', async () => {
-    const { paymentId, reference } = await checkout()
+    const { paymentId, reference, charged } = await checkout()
     await sendWebhook({
       event: 'charge.failed',
-      data: { status: 'failed', reference, amount: 150050, currency: 'GHS' },
+      data: { status: 'failed', reference, amount: charged, currency: 'GHS' },
     }).expect(200)
-    await sendWebhook(success(reference, 150050)).expect(200)
+    await sendWebhook(success(reference, charged)).expect(200)
     expect(await statusOf(paymentId)).toBe('FAILED')
   })
 
@@ -249,8 +265,8 @@ describe('Paystack webhook', () => {
 
 describe('GET /payments/verify/:reference', () => {
   it('asks Paystack and completes a pending payment (webhook was late)', async () => {
-    const { paymentId, reference } = await checkout()
-    paystackReplies(success(reference, 150050).data)
+    const { paymentId, reference, charged } = await checkout()
+    paystackReplies(success(reference, charged).data)
 
     const res = await request(app)
       .get(`/api/v1/payments/verify/${reference}`)
@@ -265,8 +281,8 @@ describe('GET /payments/verify/:reference', () => {
   })
 
   it('does not call Paystack again once settled', async () => {
-    const { reference } = await checkout()
-    await sendWebhook(success(reference, 150050)).expect(200)
+    const { reference, charged } = await checkout()
+    await sendWebhook(success(reference, charged)).expect(200)
     fetchMock.mockReset()
 
     await request(app)
@@ -277,7 +293,7 @@ describe('GET /payments/verify/:reference', () => {
   })
 
   it("is 404 for someone else's payment", async () => {
-    const { reference } = await checkout()
+    const { reference, charged } = await checkout()
     await request(app)
       .get(`/api/v1/payments/verify/${reference}`)
       .set(auth(otherTenant.token))

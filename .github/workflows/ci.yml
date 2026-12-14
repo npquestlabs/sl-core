@@ -45,6 +45,7 @@ jobs:
       APP_EMAIL_PASS: ''
       ALLOWED_ORIGINS: http://localhost:3000
       PAYSTACK_SECRET_KEY: sk_test_ci_dummy_key
+      PAYSTACK_FEE_PERCENT: '1.95'
       PAYMENT_CALLBACK_URL: http://localhost:3000/payments/callback
       TENANT_APP_URL: http://localhost:3000
 

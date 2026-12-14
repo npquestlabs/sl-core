@@ -54,6 +54,7 @@ export async function cleanupByPrefix(prefix: string) {
   await prisma.unit.deleteMany({ where: { complexId: { in: complexIds } } })
   await prisma.complexAssignment.deleteMany({ where: { complexId: { in: complexIds } } })
   await prisma.complex.deleteMany({ where: { id: { in: complexIds } } })
+  await prisma.payoutAccount.deleteMany({ where: { staffId: { in: staffIds } } })
   await prisma.staff.deleteMany({ where: { userId: { in: userIds } } })
   await prisma.tenant.deleteMany({
     where: {
