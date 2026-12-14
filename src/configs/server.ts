@@ -45,6 +45,12 @@ app.use(
 if (envConfig.isProduction) app.use(bouncer)
 
 // Rate limiting middleware
+// Azure App Service sits one proxy in front of us: trust exactly that hop so
+// req.ip is the client's address, not the proxy's (otherwise every user would
+// share one rate-limit bucket). Never trust more hops than exist: clients can
+// forge X-Forwarded-For.
+if (envConfig.isProduction) app.set('trust proxy', 1)
+
 app.use(limiterConfig)
 
 // Set X-DNS-Prefetch-Control: off

@@ -12,7 +12,7 @@ import {
   RegisterStageTwoSchema,
 } from '../schemas/user.schema'
 import { z } from 'zod'
-import { createOtp, getValidOtp, markOtpUsed } from '../services/otp.service'
+import { createOtp, verifyOtp } from '../services/otp.service'
 import { logger } from '../configs/logger'
 import googleAuthConfig from '../configs/google'
 import { TokenSchema } from '../schemas/extras.schema'
@@ -66,15 +66,12 @@ export async function resendVerificationCode(req: Request, res: Response) {
 export const registerStageTwo = async (req: Request, res: Response) => {
   try {
     const { otp, user } = req.body as z.infer<typeof RegisterStageTwoSchema>
-    // Validate OTP
-    const validOtp = await getValidOtp(user.email, otp)
-    if (!validOtp) {
+    // Checks and consumes the code; wrong guesses are counted and capped
+    if (!(await verifyOtp(user.email, otp))) {
       return res
         .status(400)
         .json({ error: 'Invalid or expired verification code' })
     }
-    // Mark OTP as used
-    await markOtpUsed(validOtp.id)
     // Create user
     const result = await userService.createUser(user)
     if (!result) {

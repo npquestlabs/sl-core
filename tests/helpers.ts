@@ -63,6 +63,7 @@ export async function cleanupByPrefix(prefix: string) {
   })
   await prisma.vendor.deleteMany({ where: { userId: { in: userIds } } })
   await prisma.user.deleteMany({ where: { id: { in: userIds } } })
+  await prisma.otp.deleteMany({ where: { email: { startsWith: prefix, mode: 'insensitive' } } })
 }
 
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` })

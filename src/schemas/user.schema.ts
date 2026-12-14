@@ -75,10 +75,14 @@ export const OAuthUserSchema = z
     },
   )
 
-export const RegisterStageOneSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  user: RegisterUserSchema,
-})
+export const RegisterStageOneSchema = z
+  .object({
+    email: z.string().email('Invalid email address'),
+    user: RegisterUserSchema,
+  })
+  .refine((d) => d.email === d.user.email, {
+    message: 'Email must match the account email',
+  })
 
 export const RegisterStageTwoSchema = z.object({
   otp: z.string().min(4, 'OTP must be at least 4 characters'),

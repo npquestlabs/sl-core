@@ -173,6 +173,7 @@ afterAll(async () => {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } })
   }
 
+  await prisma.otp.deleteMany({ where: { email: { startsWith: runIdPrefix, mode: 'insensitive' } } })
   await prisma.$disconnect()
 })
 

@@ -1,4 +1,5 @@
 import express from 'express'
+import { authLimiter } from '../configs/limiter'
 import { authenticate, me } from '../middlewares/auth.middleware'
 import {
   transformTokenBody,
@@ -20,6 +21,19 @@ import {
 } from '../schemas/extras.schema'
 
 const router = express.Router()
+
+// Every route here can be used to guess something (passwords, codes, tokens,
+// which emails exist). /me is cheap and authenticated, so it's left out.
+const guarded = [
+  '/register',
+  '/login',
+  '/forgot-password',
+  '/verifications',
+  '/reset-password',
+  '/google',
+  '/tenant-invites',
+]
+router.use(guarded, authLimiter)
 
 router.post(
   '/register/stage-one',

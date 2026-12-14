@@ -310,7 +310,10 @@ model MaintenanceRequest {
 model Otp {
   id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   email     String   @db.VarChar(255)
-  otp       String   @db.VarChar(10)
+  // SHA-256 of the code, never the code itself (column kept as "otp")
+  codeHash  String   @map("otp") @db.VarChar(64)
+  // Wrong guesses so far; the code is burned after MAX_OTP_ATTEMPTS
+  attempts  Int      @default(0)
   createdAt DateTime @default(now()) @db.Timestamptz(6)
   expiresAt DateTime @db.Timestamptz(6)
   used      Boolean  @default(false)
