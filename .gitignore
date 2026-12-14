@@ -34,3 +34,5 @@ Thumbs.db
 .cache/
 .next/
 out/
+# TypeScript incremental build cache
+*.tsbuildinfo

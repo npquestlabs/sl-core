@@ -1,0 +1,448 @@
+/**
+ * Response shapes for the API docs.
+ *
+ * Request bodies, params and queries are NOT defined here: the docs use the
+ * exact Zod schemas the validators use (src/schemas), so they can't drift.
+ * Responses come from Prisma and services, which have no Zod schema, so they
+ * are described here by hand. Keep them in step when a response changes.
+ */
+import { z } from 'zod'
+import {
+  LeaseStatus,
+  MaintenanceStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentType,
+  PayoutAccountType,
+  RentFrequency,
+  StaffRole,
+  UnitType,
+} from '../../generated/prisma'
+
+// ---- primitives -------------------------------------------------------------
+
+const id = z.string().uuid()
+const date = z.string().datetime().describe('ISO 8601 date-time (UTC)')
+const money = z
+  .string()
+  .describe('Money as a decimal string, never a float, e.g. "1500.00"')
+const currency = z.string().length(3).describe('ISO 4217 code, e.g. GHS')
+const timestamps = {
+  createdAt: date.nullable(),
+  updatedAt: date.nullable(),
+}
+
+export const ErrorResponse = z
+  .object({ error: z.string() })
+  .describe('Every error response has this shape')
+
+export const MessageResponse = z.object({ message: z.string() })
+
+export const PageMeta = z.object({
+  page: z.number().int(),
+  limit: z.number().int(),
+  total: z.number().int().describe('Total rows across all pages'),
+})
+
+export const paged = <T extends z.ZodTypeAny>(item: T) =>
+  z.object({ data: z.array(item), meta: PageMeta })
+
+// ---- people -----------------------------------------------------------------
+
+const person = {
+  id,
+  firstName: z.string(),
+  lastName: z.string(),
+  middleName: z.string().nullable(),
+  phone: z.string().nullable(),
+}
+
+export const StaffProfile = z.object({ ...person, ...timestamps })
+export const TenantProfile = z.object({
+  ...person,
+  email: z.string().email().nullable(),
+  ...timestamps,
+})
+export const VendorProfile = z.object({
+  ...person,
+  email: z.string().email().nullable(),
+  specialty: z.string().nullable(),
+  ...timestamps,
+})
+
+export const User = z
+  .object({
+    id,
+    email: z.string().email(),
+    avatarUrl: z.string().url().nullable(),
+    staff: StaffProfile.nullable(),
+    tenant: TenantProfile.nullable(),
+    vendor: VendorProfile.nullable(),
+  })
+  .describe('A login. Exactly one of staff / tenant / vendor is set')
+
+export const AuthSuccess = z.object({
+  user: User,
+  tokens: z.object({
+    access: z.string().describe('JWT. Send as `Authorization: Bearer <token>`'),
+  }),
+})
+
+export const CodeSent = z.object({
+  message: z.string(),
+  otp: z
+    .string()
+    .optional()
+    .describe('Outside production only, so dev and tests can finish sign-up'),
+})
+
+export const EmailLinkSent = z.object({
+  message: z.string(),
+  emailToken: z
+    .string()
+    .optional()
+    .describe('Outside production only: the token the emailed link carries'),
+})
+
+export const GooglePreview = z
+  .object({
+    userPreview: z.object({
+      email: z.string().email(),
+      firstName: z.string(),
+      lastName: z.string(),
+      middleName: z.string().optional(),
+      avatarUrl: z.string().optional(),
+    }),
+    completionToken: z
+      .string()
+      .describe('Send to POST /auth/google/register within 24h'),
+  })
+  .describe('New Google user: confirm details, then complete registration')
+
+// ---- property ---------------------------------------------------------------
+
+export const Complex = z.object({
+  id,
+  name: z.string(),
+  countryCode: z.string(),
+  cityName: z.string(),
+  address: z.string().nullable(),
+  description: z.string().nullable(),
+  notes: z.string().nullable(),
+  ...timestamps,
+})
+
+export const Unit = z.object({
+  id,
+  complexId: id,
+  label: z.string(),
+  type: z.nativeEnum(UnitType).nullable(),
+  description: z.string().nullable(),
+  notes: z.string().nullable(),
+  rentAmount: money.nullable(),
+  rentCurrency: currency.nullable(),
+  rentDuration: z.number().int().nullable(),
+  ...timestamps,
+})
+
+const UnitPreview = z.object({
+  id,
+  label: z.string(),
+  type: z.nativeEnum(UnitType).nullable(),
+  rentAmount: money.nullable(),
+  rentCurrency: currency.nullable(),
+  complex: z.object({ id, name: z.string() }),
+  leaseStatus: z
+    .nativeEnum(LeaseStatus)
+    .nullable()
+    .describe("Status of the unit's latest lease; null if never leased"),
+  _count: z.object({ maintenanceRequests: z.number().int() }),
+})
+
+export const ComplexDetail = Complex.omit({ notes: true }).extend({
+  notes: z.string().nullable(),
+  _count: z.object({
+    units: z.number().int(),
+    assignments: z.number().int().describe('Staff assigned'),
+  }),
+  units: z.array(UnitPreview).describe('First 3 units; page through the rest'),
+  assignments: z.array(
+    z.object({
+      role: z.nativeEnum(StaffRole),
+      staff: z.object({
+        id,
+        firstName: z.string(),
+        lastName: z.string(),
+        user: z.object({ avatarUrl: z.string().nullable() }),
+      }),
+    }),
+  ),
+})
+
+export const UnitDetail = Unit.omit({ complexId: true }).extend({
+  rentUnit: z.string().nullable(),
+  complex: z.object({ id, name: z.string(), address: z.string().nullable() }),
+  activeLease: z
+    .object({
+      id,
+      startedAt: date,
+      endsAt: date,
+      status: z.nativeEnum(LeaseStatus).nullable(),
+      tenant: z.object({
+        id,
+        firstName: z.string(),
+        lastName: z.string(),
+        email: z.string().nullable(),
+        phone: z.string().nullable(),
+        user: z.object({ avatarUrl: z.string().nullable() }).nullable(),
+      }),
+    })
+    .nullable(),
+  maintenanceRequests: z
+    .array(
+      z.object({
+        id,
+        description: z.string(),
+        status: z.nativeEnum(MaintenanceStatus).nullable(),
+        createdAt: date.nullable(),
+      }),
+    )
+    .describe('Latest 3'),
+})
+
+export const ComplexAssignment = z.object({
+  id,
+  staffId: id,
+  complexId: id,
+  role: z.nativeEnum(StaffRole),
+})
+
+export const Lease = z.object({
+  id,
+  unitId: id,
+  tenantId: id,
+  staffId: id,
+  startedAt: date,
+  endsAt: date,
+  rentAmount: money,
+  rentCurrency: currency,
+  rentFrequency: z.nativeEnum(RentFrequency),
+  advanceSeconds: z.number().int().nullable(),
+  documentUrl: z.string().nullable(),
+  status: z.nativeEnum(LeaseStatus).nullable(),
+  rules: z.string().nullable(),
+  noticePeriod: z.number().int().nullable(),
+  parentLeaseId: id.nullable().describe('Set when this lease renews another'),
+  ...timestamps,
+})
+
+export const LeaseDetail = Lease.extend({
+  unit: Unit.extend({ complex: Complex }),
+  tenant: TenantProfile,
+})
+
+export const LeaseBalance = z
+  .object({
+    leaseId: id,
+    status: z.nativeEnum(LeaseStatus).nullable(),
+    currency,
+    rentAmount: money.describe('Rent per period'),
+    rentFrequency: z.nativeEnum(RentFrequency),
+    graceDays: z
+      .number()
+      .int()
+      .describe('Days after the due date before rent counts as overdue'),
+    chargedToDate: money.describe('Rent for every period already due'),
+    paid: money.describe('Completed rent payments'),
+    balance: money.describe('chargedToDate − paid. Negative means credit'),
+    dueNow: money.describe('Unpaid rent on periods already due'),
+    overdue: money.describe('Unpaid rent past the grace period'),
+    creditBeyondLease: money.describe('Paid beyond the whole lease'),
+    paidThrough: date.nullable().describe('Rent is fully paid up to here'),
+    nextPayment: z
+      .object({ dueDate: date, amount: money })
+      .nullable()
+      .describe('First period not fully paid; null when all paid'),
+    periods: z.array(
+      z.object({
+        index: z.number().int(),
+        dueDate: date,
+        periodEnd: date.describe('Exclusive'),
+        amount: money,
+        paid: money,
+        outstanding: money,
+        status: z.enum(['PAID', 'UPCOMING', 'DUE', 'OVERDUE']),
+      }),
+    ),
+  })
+  .describe(
+    'Derived on every request from the lease terms and completed payments; never stored',
+  )
+
+export const ArrearsList = z.object({
+  data: z.array(
+    z.object({
+      leaseId: id,
+      tenant: TenantProfile.pick({ id: true, firstName: true, lastName: true }),
+      unit: z.object({ id, label: z.string() }),
+      complex: Complex.pick({ id: true, name: true }),
+      currency,
+      overdue: money,
+      dueNow: money,
+      overdueSince: date.describe('Due date of the oldest overdue period'),
+      overduePeriods: z.number().int(),
+    }),
+  ),
+  total: z.object({ leases: z.number().int(), overdue: money }),
+})
+
+// ---- tenants (a landlord's address book) -------------------------------------
+
+export const TenantView = z.object({
+  id,
+  firstName: z.string(),
+  lastName: z.string(),
+  middleName: z.string().nullable(),
+  email: z.string().email().nullable(),
+  phone: z.string().nullable(),
+  hasAccount: z.boolean().describe('Whether the tenant can log in yet'),
+})
+
+export const TenantDetail = TenantView.extend({
+  leases: z.array(Lease).describe("Only this landlord's leases"),
+})
+
+export const AddTenantResult = z.object({
+  tenant: TenantView,
+  created: z
+    .boolean()
+    .describe('false: a tenant with this email already existed and was reused'),
+  invited: z.boolean().describe('An invite email was sent'),
+  inviteToken: z.string().optional().describe('Outside production only'),
+})
+
+export const InviteSent = z.object({
+  message: z.string(),
+  inviteToken: z.string().optional().describe('Outside production only'),
+})
+
+// ---- money ------------------------------------------------------------------
+
+export const Payment = z.object({
+  id,
+  leaseId: id,
+  amount: money.describe("Credited to the lease (excludes the tenant's fee)"),
+  currency,
+  type: z.nativeEnum(PaymentType),
+  dueDate: date,
+  paidAt: date.nullable(),
+  method: z.nativeEnum(PaymentMethod).nullable(),
+  paymentStatus: z.nativeEnum(PaymentStatus).nullable(),
+  transactionRef: z.string().nullable(),
+  feeAmount: money.nullable(),
+  tenantFee: money.nullable().describe('Processing fee the tenant paid on top'),
+  receiptUrl: z.string().nullable(),
+  ...timestamps,
+  lease: z.object({
+    id,
+    status: z.nativeEnum(LeaseStatus).nullable(),
+    unit: z.object({ id, label: z.string(), complexId: id }),
+    tenant: TenantProfile.pick({ id: true, firstName: true, lastName: true }),
+  }),
+})
+
+export const Checkout = z.object({
+  paymentId: id,
+  reference: z.string().describe('Use with GET /payments/verify/{reference}'),
+  authorizationUrl: z
+    .string()
+    .url()
+    .describe('Send the tenant here to pay on Paystack'),
+  breakdown: z
+    .object({
+      currency,
+      amount: money.describe('Credited to the lease'),
+      fee: money.describe('Processing fee, paid by the tenant'),
+      total: money.describe('What the tenant is charged'),
+    })
+    .describe('Show this to the tenant before redirecting'),
+})
+
+export const PayoutAccount = z.object({
+  id,
+  type: z.nativeEnum(PayoutAccountType),
+  bankCode: z.string(),
+  bankName: z.string(),
+  accountNumberLast4: z
+    .string()
+    .describe('Only the last 4 digits are ever stored'),
+  accountName: z.string().nullable(),
+  currency,
+  createdAt: date,
+  updatedAt: date,
+})
+
+export const Bank = z.object({
+  name: z.string(),
+  code: z.string().describe('Send as bankCode when setting a payout account'),
+  type: z.string(),
+})
+
+// ---- staff dashboard --------------------------------------------------------
+
+export const StaffSummary = z.object({
+  totalComplexes: z.number().int(),
+  totalUnits: z.number().int(),
+  activeTenants: z.number().int(),
+  unitsWithExpiredLeases: z.number().int(),
+  pendingMaintenanceRequests: z.number().int(),
+  leasesInArrears: z.number().int(),
+  totalArrears: money,
+})
+
+// ---- maintenance ------------------------------------------------------------
+
+export const MaintenanceRequest = z.object({
+  id,
+  unitId: id,
+  creatorId: id,
+  description: z.string(),
+  photoUrl: z.string().nullable(),
+  status: z.nativeEnum(MaintenanceStatus).nullable(),
+  vendorId: id.nullable(),
+  vendorResponse: z.string().nullable(),
+  scheduledFor: date.nullable(),
+  completedAt: date.nullable(),
+  cost: money.nullable(),
+  costCurrency: currency.nullable(),
+  ...timestamps,
+})
+
+/** Named components: these show up as models in Swagger UI. */
+export const responseComponents = {
+  ErrorResponse,
+  MessageResponse,
+  PageMeta,
+  User,
+  AuthSuccess,
+  StaffProfile,
+  TenantProfile,
+  VendorProfile,
+  Complex,
+  ComplexDetail,
+  Unit,
+  UnitDetail,
+  Lease,
+  LeaseDetail,
+  LeaseBalance,
+  ArrearsList,
+  TenantView,
+  TenantDetail,
+  AddTenantResult,
+  Payment,
+  Checkout,
+  PayoutAccount,
+  Bank,
+  StaffSummary,
+  MaintenanceRequest,
+}

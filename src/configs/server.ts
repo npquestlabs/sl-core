@@ -15,7 +15,8 @@ import errorHandler from '../middlewares/error.middleware'
 import routes from '../routes'
 import envConfig from './environment'
 import { bouncer } from '../middlewares'
-import swaggerConfig from './swagger'
+import swaggerUi from 'swagger-ui-express'
+import { openApiDocument } from '../docs/openapi'
 
 const app = express()
 
@@ -25,11 +26,14 @@ app.use(helmet())
 // Compression middleware
 app.use(compression())
 
-// Documentation middleware
+// API docs: interactive UI, plus the raw OpenAPI spec for generating clients
+app.get('/api/v1/docs.json', (_req, res) => res.json(openApiDocument))
 app.use(
   '/api/v1/docs',
-  swaggerConfig.swaggerUi.serve,
-  swaggerConfig.swaggerUi.setup(swaggerConfig.swaggerSpec),
+  swaggerUi.serve,
+  swaggerUi.setup(openApiDocument, {
+    swaggerOptions: { persistAuthorization: true },
+  }),
 )
 
 // Add CORS headers

@@ -97,6 +97,8 @@ model Lease {
   rules          String?
   noticePeriod   Int?          @default(30) @map("notice_period")
   parentLeaseId  String?       @map("parent_lease_id") @db.Uuid
+  /// When the lease was ended early. Terminated leases are kept (history, arrears), not deleted
+  terminatedAt   DateTime?     @map("terminated_at") @db.Timestamptz(6)
   createdAt      DateTime?     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime?     @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(6)
