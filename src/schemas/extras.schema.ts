@@ -43,3 +43,7 @@ export const AuthSuccessResponseSchema = z.object({
   ...MessageResponseSchema.shape,
   tokens: AuthTokensSchema,
 })
+
+export const IdParamSchema = z.object({
+  id: z.string().uuid('Invalid ID format'),
+})

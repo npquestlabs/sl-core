@@ -48,11 +48,15 @@ router.post(
 router.post(
   '/verifications/use',
   validateBody(TokenSchema),
-  transformTokenBody(EmailSchema),
+  transformTokenBody(EmailSchema, 'email'),
   authController.loginWithEmail,
 )
 
-router.post('/verifications/new', authController.sendVerificationLink)
+router.post(
+  '/verifications/new',
+  validateBody(EmailSchema),
+  authController.sendVerificationLink,
+)
 
 router.post(
   '/reset-password',
@@ -66,7 +70,7 @@ router.post('/google', validateBody(TokenSchema), authController.googleAuth)
 router.post(
   '/google/register',
   validateBody(TokenSchema),
-  transformTokenBody(OAuthUserSchema),
+  transformTokenBody(OAuthUserSchema, 'oauth_completion'),
   authController.googleAuthCompleteRegistration,
 )
 

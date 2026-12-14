@@ -37,7 +37,7 @@ export const loginUser = async (
     expiresIn: config.isProduction ? '24h' : '48m',
   }
 
-  const accessToken = generateToken(sanitizedUser, options)
+  const accessToken = generateToken('access', sanitizedUser, options)
 
   return {
     message: 'Logged in successfully',
@@ -76,7 +76,7 @@ export const loginWithEmail = async (
     expiresIn: config.isProduction ? '24h' : '48m',
   }
 
-  const accessToken = generateToken(sanitizedUser, options)
+  const accessToken = generateToken('access', sanitizedUser, options)
 
   return {
     message: 'Logged in successfully',

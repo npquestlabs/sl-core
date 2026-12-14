@@ -13,7 +13,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction) {
   const token = authHeader.split(' ')[1]
 
   try {
-    req.user = verifyToken(token)
+    req.user = verifyToken<LocalUser>(token, 'access')
     next()
   } catch (err) {
     logger.error(err)
@@ -63,7 +63,7 @@ export function me(req: Request, res: Response) {
   const token = authHeader.split(' ')[1]
 
   try {
-    const { staff, tenant, vendor, ...user } = verifyToken<LocalUser>(token)
+    const { staff, tenant, vendor, ...user } = verifyToken<LocalUser>(token, 'access')
     if (!user) {
       return res.status(401).json({ error: 'Unauthorized' })
     }

@@ -100,7 +100,7 @@ export const forgotPassword = async (req: Request, res: Response) => {
   if (!user) {
     return res.status(404).json({ error: 'User not found' })
   }
-  const token = generateToken({ email })
+  const token = generateToken('email', { email })
   const origin = String(req.get('origin'))
   await sendPasswordResetEmail(email, token, origin)
   const result = { message: 'Password reset url sent to email!' }
@@ -186,7 +186,9 @@ export const googleAuth = async (req: Request, res: Response) => {
       },
     })
 
-    const token = generateToken(newUserInput, { expiresIn: '24h' })
+    const token = generateToken('oauth_completion', newUserInput, {
+      expiresIn: '24h',
+    })
 
     const result = {
       userPreview: {
@@ -253,7 +255,11 @@ export const loginWithEmail = async (req: Request, res: Response) => {
 
 export const sendVerificationLink = async (req: Request, res: Response) => {
   const { email } = req.body
-  const user = await userService.getUserByEmail(email)
+  const user = await userService.getUserByEmail(
+    email,
+    {},
+    { staff: true, tenant: true, vendor: true },
+  )
   if (!user) {
     return res.status(404).json({ error: 'User not found' })
   }
@@ -261,7 +267,7 @@ export const sendVerificationLink = async (req: Request, res: Response) => {
     return res.status(403).json({ error: 'Contact support' })
   }
 
-  const emailVerificationToken = generateToken({ email })
+  const emailVerificationToken = generateToken('email', { email })
   const origin = String(req.get('origin'))
   await sendVerificationEmail(
     user.email,

@@ -1,186 +1,156 @@
-// import { prisma } from '../configs/prisma'
-// import { AppError } from '../util/error'
-// import { CreatePaymentInput } from '../schemas/payment.schema'
-// import { generateReceiptPDF } from '../util/pdf'
-// import { Prisma } from '../../generated/prisma'
-// import { z } from 'zod'
-// import { PaginationSchema } from '../schemas/extras.schema'
-// import { PaginatedResponse } from '../types'
-// import { logger } from '../configs/logger'
+import { prisma } from '../configs/prisma'
+import { AppError } from '../util/error'
+import { CreatePaymentInput, GetPaymentsQuery } from '../schemas/payment.schema'
+import { PaymentStatus, Prisma } from '../../generated/prisma'
+import { LocalUser, PaginatedResponse } from '../types'
 
-// /**
-//  * Creates a new payment record and triggers receipt generation.
-//  * @param {string} staffId - The ID of the authenticated staff.
-//  * @param {CreatePaymentInput} input - The validated payment data.
-//  * @returns {Promise<PaymentWithLeaseAndTenant>} - A promise resolving to the created payment with necessary relations.
-//  * @throws {AppError} - If the lease is not found/owned, or transaction reference is duplicated.
-//  * @throws {Error} - Any other unexpected errors.
-//  */
-// export const createPayment = async (
-//   staffId: string,
-//   input: CreatePaymentInput,
-// ) => {
-//   const {
-//     leaseId,
-//     amount,
-//     currency,
-//     type,
-//     dueDate,
-//     paidAt,
-//     method,
-//     paymentStatus,
-//     transactionRef,
-//     feeAmount,
-//   } = input
+const paymentInclude = {
+  lease: {
+    select: {
+      id: true,
+      status: true,
+      unit: { select: { id: true, label: true, complexId: true } },
+      tenant: { select: { id: true, firstName: true, lastName: true } },
+    },
+  },
+} satisfies Prisma.PaymentInclude
 
-//   const lease = await prisma.lease.findUnique({
-//     where: { id: leaseId },
-//     select: { staffId: true },
-//   })
+export type PaymentWithLease = Prisma.PaymentGetPayload<{
+  include: typeof paymentInclude
+}>
 
-//   if (!lease || lease.staffId !== staffId) {
-//     throw new AppError('Lease not found or access denied', 404)
-//   }
+/** Leases a staff member may act on: those in complexes they are assigned to. */
+export const staffLeaseScope = (staffId: string): Prisma.LeaseWhereInput => ({
+  unit: { complex: { assignments: { some: { staffId } } } },
+})
 
-//   try {
-//     const newPayment = await prisma.payment.create({
-//       data: {
-//         leaseId: leaseId,
-//         amount: amount,
-//         currency: currency,
-//         type: type,
-//         dueDate: new Date(dueDate),
-//         paidAt: paidAt ? new Date(paidAt) : undefined,
-//         method: method,
-//         paymentStatus: paymentStatus,
-//         transactionRef: transactionRef,
-//         feeAmount: feeAmount ?? undefined,
-//       },
+/** Which payments a user may see: staff via assigned complexes, tenants via their leases. */
+export function paymentAccessScope(user: LocalUser): Prisma.PaymentWhereInput {
+  const or: Prisma.PaymentWhereInput[] = []
+  if (user.staff) or.push({ lease: staffLeaseScope(user.staff.id) })
+  if (user.tenant) or.push({ lease: { tenantId: user.tenant.id } })
+  // No role -> match nothing
+  return or.length ? { OR: or } : { id: { in: [] } }
+}
 
-//       include: {
-//         lease: {
-//           include: {
-//             unit: {
-//               include: {
-//                 complex: {
-//                   include: {
-//                     staff: {
-//                       include: { user: true },
-//                     },
-//                   },
-//                 },
-//               },
-//             },
-//             tenant: {
-//               include: {
-//                 user: true,
-//               },
-//             },
-//           },
-//         },
-//       },
-//     })
+/**
+ * Records a payment received for a lease.
+ *
+ * Idempotent on transactionRef: retrying the same request (double tap, network
+ * retry) returns the payment created the first time instead of a duplicate.
+ * Returns { payment, created } so the controller can answer 201 vs 200.
+ */
+export async function recordPayment(
+  staffId: string,
+  input: CreatePaymentInput,
+): Promise<{ payment: PaymentWithLease; created: boolean }> {
+  const lease = await prisma.lease.findFirst({
+    where: { id: input.leaseId, ...staffLeaseScope(staffId) },
+    select: { id: true, rentCurrency: true },
+  })
+  if (!lease) {
+    throw new AppError('Lease not found or access denied', 404)
+  }
 
-//     generateReceiptPDF(newPayment)
-//       .then(async (receiptUrl: string | null) => {
-//         if (receiptUrl) {
-//           await prisma.payment.update({
-//             where: { id: newPayment.id },
-//             data: { receiptUrl: receiptUrl },
-//           })
-//           // later, send notification to tenant about new payment + receipt
-//         } else {
-//           logger.error(
-//             `Failed to generate receipt PDF for payment ${newPayment.id}`,
-//           )
-//           throw new Error('Failed to generate receipt PDF for payment')
-//         }
-//       })
-//       .catch((pdfError) => {
-//         logger.error(
-//           `Error generating receipt PDF for payment ${newPayment.id}:`,
-//           pdfError,
-//         )
-//         throw new Error('Error generating receipt PDF for payment')
-//       })
+  if (input.transactionRef) {
+    const existing = await findByTransactionRef(input.transactionRef)
+    if (existing) return replayOrConflict(existing, input.leaseId)
+  }
 
-//     // later trigger other notifications immediately (e.g., staff confirmation)
+  const paidAt = input.paidAt ?? new Date()
+  try {
+    const payment = await prisma.payment.create({
+      data: {
+        leaseId: lease.id,
+        amount: new Prisma.Decimal(input.amount.toFixed(2)),
+        currency: lease.rentCurrency,
+        type: input.type,
+        method: input.method,
+        paidAt,
+        dueDate: input.dueDate ?? paidAt,
+        // Recorded by staff = money already received
+        paymentStatus: PaymentStatus.COMPLETED,
+        transactionRef: input.transactionRef,
+        feeAmount:
+          input.feeAmount !== undefined
+            ? new Prisma.Decimal(input.feeAmount.toFixed(2))
+            : undefined,
+      },
+      include: paymentInclude,
+    })
+    return { payment, created: true }
+  } catch (error) {
+    // Two identical requests raced past the check above: the unique index on
+    // transactionRef let exactly one insert win. Return the winner.
+    if (
+      input.transactionRef &&
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      const existing = await findByTransactionRef(input.transactionRef)
+      if (existing) return replayOrConflict(existing, input.leaseId)
+    }
+    throw error
+  }
+}
 
-//     return newPayment
-//   } catch (error) {
-//     if (
-//       error instanceof Prisma.PrismaClientKnownRequestError &&
-//       error.code === 'P2002' &&
-//       error.meta?.target === 'Payment_transactionRef_key'
-//     ) {
-//       throw new AppError('Transaction reference already exists', 409)
-//     }
+function findByTransactionRef(transactionRef: string) {
+  return prisma.payment.findUnique({
+    where: { transactionRef },
+    include: paymentInclude,
+  })
+}
 
-//     logger.error('Error creating payment:', error)
-//     throw new AppError('Failed to record payment', 500)
-//   }
-// }
+function replayOrConflict(existing: PaymentWithLease, leaseId: string) {
+  if (existing.leaseId !== leaseId) {
+    throw new AppError(
+      'This transaction reference is already used by another payment',
+      409,
+    )
+  }
+  return { payment: existing, created: false }
+}
 
-// export const getPayments = async (
-//   where: Prisma.PaymentWhereInput,
-//   include: Prisma.PaymentInclude = {},
-//   pagination: z.infer<typeof PaginationSchema>,
-// ): Promise<PaginatedResponse<
-//   Prisma.PaymentGetPayload<{ include: typeof include }>
-// > | null> => {
-//   const { page, limit, order } = pagination
+export async function listPayments(
+  user: LocalUser,
+  query: GetPaymentsQuery,
+): Promise<PaginatedResponse<PaymentWithLease>> {
+  const { page, limit, status, type, leaseId, unitId, complexId, from, to } = query
 
-//   //TODO: design filter logic for use with dates, or other fields
+  const where: Prisma.PaymentWhereInput = {
+    AND: [
+      paymentAccessScope(user),
+      { deletedAt: null },
+      status ? { paymentStatus: status } : {},
+      type ? { type } : {},
+      leaseId ? { leaseId } : {},
+      unitId ? { lease: { unitId } } : {},
+      complexId ? { lease: { unit: { complexId } } } : {},
+      from || to ? { paidAt: { gte: from, lte: to } } : {},
+    ],
+  }
 
-//   const query_args: Prisma.PaymentFindManyArgs = {
-//     where: {
-//       ...where,
-//       deletedAt: null,
-//     },
-//     include,
-//     skip: (page - 1) * limit,
-//     take: limit,
-//   }
+  const [data, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      include: paymentInclude,
+      orderBy: { paidAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.payment.count({ where }),
+  ])
 
-//   if (order) {
-//     query_args.orderBy = order
-//   }
+  return { data, meta: { page, limit, total } }
+}
 
-//   const [payments, total] = await Promise.all([
-//     prisma.payment.findMany(query_args),
-//     prisma.payment.count({ where: query_args.where }),
-//   ])
-
-//   if (!payments) {
-//     return null
-//   }
-
-//   const result = {
-//     data: payments,
-//     meta: {
-//       total: total,
-//       page: page,
-//       limit: limit,
-//     },
-//   } as PaginatedResponse<Prisma.PaymentGetPayload<{ include: typeof include }>>
-
-//   return result
-// }
-
-// export const getPayment = async (
-//   where: Prisma.PaymentWhereUniqueInput,
-//   include: Prisma.PaymentInclude = {},
-// ) => {
-//   const payment = await prisma.payment.findUnique({
-//     where,
-//     include,
-//   })
-
-//   return payment ?? null
-// }
-
-// export async function countPayments(where: Prisma.PaymentWhereInput = {}) {
-//   return prisma.payment.count({
-//     where,
-//   })
-// }
+export async function getPayment(user: LocalUser, id: string) {
+  const payment = await prisma.payment.findFirst({
+    where: { id, deletedAt: null, ...paymentAccessScope(user) },
+    include: paymentInclude,
+  })
+  if (!payment) {
+    throw new AppError('Payment not found', 404)
+  }
+  return payment
+}

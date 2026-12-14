@@ -61,7 +61,7 @@ export const createUser = async (data: z.infer<typeof BaseUserSchema>) => {
     expiresIn: config.isProduction ? '24h' : '24m',
   }
 
-  const accessToken = generateToken(sanitizedUser, options)
+  const accessToken = generateToken('access', sanitizedUser, options)
 
   return {
     message: 'Registered successfully',

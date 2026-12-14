@@ -1,33 +1,40 @@
 import { Router } from 'express'
-import { authenticate } from '../middlewares/auth.middleware'
-// import { validateQuery } from '../middlewares/validator.middleware'
-// import { GetPaymentsQuerySchema } from '../schemas/payment.schema'
-// import * as paymentController from '../controllers/payment.controller'
+import { authenticate, expect } from '../middlewares/auth.middleware'
+import {
+  validateBody,
+  validateParams,
+  validateQuery,
+} from '../middlewares/validator.middleware'
+import {
+  CreatePaymentSchema,
+  GetPaymentsQuerySchema,
+} from '../schemas/payment.schema'
+import { IdParamSchema } from '../schemas/extras.schema'
+import * as paymentController from '../controllers/payment.controller'
 
 const router = Router()
 
 router.use(authenticate)
 
-// router.get(
-//   '/complexes/:complexId',
-//   validateQuery(GetPaymentsQuerySchema),
-//   paymentController.getComplexPayments,
-// )
-// router.get(
-//   '/units/:unitId',
-//   validateQuery(GetPaymentsQuerySchema),
-//   paymentController.getUnitPayments,
-// )
-// router.get(
-//   '/leases/:leaseId',
-//   validateQuery(GetPaymentsQuerySchema),
-//   paymentController.getLeasePayments,
-// )
-// router.get(
-//   '/',
-//   validateQuery(GetPaymentsQuerySchema),
-//   paymentController.getAllPayments,
-// )
-// router.get('/:id', paymentController.getPaymentById)
+router.post(
+  '/',
+  expect(['Staff']),
+  validateBody(CreatePaymentSchema),
+  paymentController.recordPayment,
+)
+
+router.get(
+  '/',
+  expect(['Staff', 'Tenant']),
+  validateQuery(GetPaymentsQuerySchema),
+  paymentController.listPayments,
+)
+
+router.get(
+  '/:id',
+  expect(['Staff', 'Tenant']),
+  validateParams(IdParamSchema),
+  paymentController.getPayment,
+)
 
 export default router

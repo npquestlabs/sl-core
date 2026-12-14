@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { ZodSchema } from 'zod'
-import { verifyToken } from '../util/token'
+import { TokenPurpose, verifyToken } from '../util/token'
 
 /**
  * Middleware to validate request body using Zod schema
@@ -81,10 +81,18 @@ export const transformBody = (schema: ZodSchema) => {
   }
 }
 
-export const transformTokenBody = (schema: ZodSchema) => {
+export const transformTokenBody = (
+  schema: ZodSchema,
+  purpose: TokenPurpose,
+) => {
   return (req: Request, res: Response, next: NextFunction) => {
     const { token } = req.body
-    const data = verifyToken(token)
+    let data: unknown
+    try {
+      data = verifyToken(token, purpose)
+    } catch {
+      return res.status(400).json({ error: 'Invalid or expired token' })
+    }
     const result = schema.safeParse(data)
 
     if (!result.success) {
