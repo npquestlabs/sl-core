@@ -3,10 +3,19 @@ import { connectPrisma, prisma } from './configs/prisma'
 import config from './configs/environment'
 import { logger } from './configs/logger'
 import { connectEmail } from './configs/email'
+import { JobRunner } from './jobs/runner'
+import { JOBS } from './jobs/jobs'
+
+const jobs = new JobRunner(JOBS)
 
 Promise.all([connectPrisma(), connectEmail()])
   .then(() => {
     logger.info('Connected to the database and email service')
+    if (config.jobsEnabled) {
+      jobs
+        .start()
+        .catch((e) => logger.error('Background jobs did not start', e))
+    }
   })
   .catch((error) => {
     logger.error('Error during initialization:', error)
@@ -39,12 +48,17 @@ server.on('error', (error) => {
   process.on(signal, () => {
     logger.info(`Received ${signal}. Shutting down gracefully...`)
 
+    // No new job runs from now; one already running finishes before the
+    // database goes (cut off, its claim would hold the job for minutes)
+    const jobsStopped = jobs.stop()
     server.close(() => {
       logger.info('Express server closed')
 
-      prisma.$disconnect()
+      void jobsStopped.finally(() => {
+        prisma.$disconnect()
 
-      process.exit(0)
+        process.exit(0)
+      })
     })
   })
 })

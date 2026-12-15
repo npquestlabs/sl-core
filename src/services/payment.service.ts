@@ -9,12 +9,15 @@ import {
 } from '../schemas/payment.schema'
 import {
   LeaseStatus,
+  PaymentFailureReason,
   PaymentMethod,
   PaymentStatus,
+  PaymentType,
   Prisma,
 } from '../../generated/prisma'
 import * as paystack from './paystack.service'
 import { payoutAccountForLease } from './payout.service'
+import { countedRentPayment, scheduleFor } from './rent.service'
 import envConfig from '../configs/environment'
 import { LocalUser, PaginatedResponse } from '../types'
 
@@ -181,19 +184,35 @@ export async function getPayment(user: LocalUser, id: string) {
  * Tenant starts paying online. A PENDING payment is stored *before* any money
  * moves, keyed by our own reference, so every later webhook/verify can find it.
  */
+/** Online checkout references start with this; manual records never do */
+export const CHECKOUT_REF_PREFIX = 'sl_'
+
 export async function startCheckout(user: LocalUser, input: CheckoutInput) {
   const tenantId = user.tenant!.id
   const lease = await prisma.lease.findFirst({
     where: {
       id: input.leaseId,
       tenantId,
-      status: LeaseStatus.ACTIVE,
+      // An ended lease can still be paid off, but not paid into (below)
+      status: { in: [LeaseStatus.ACTIVE, LeaseStatus.EXPIRED] },
       deletedAt: null,
     },
-    select: { id: true, rentCurrency: true },
+    select: {
+      id: true,
+      status: true,
+      rentCurrency: true,
+      startedAt: true,
+      endsAt: true,
+      rentAmount: true,
+      rentFrequency: true,
+      terminatedAt: true,
+    },
   })
   if (!lease) {
     throw new AppError('Active lease not found', 404)
+  }
+  if (lease.status === LeaseStatus.EXPIRED) {
+    await checkArrearsPayment(lease, input)
   }
   if (!paystack.isPaystackConfigured()) {
     throw new AppError('Online payments are not configured', 503)
@@ -214,7 +233,7 @@ export async function startCheckout(user: LocalUser, input: CheckoutInput) {
     envConfig.paystackFeePercent,
   )
 
-  const reference = `sl_${crypto.randomUUID()}`
+  const reference = `${CHECKOUT_REF_PREFIX}${crypto.randomUUID()}`
   const payment = await prisma.payment.create({
     data: {
       leaseId: lease.id,
@@ -254,11 +273,58 @@ export async function startCheckout(user: LocalUser, input: CheckoutInput) {
   } catch (error) {
     await prisma.payment.update({
       where: { id: payment.id },
-      data: { paymentStatus: PaymentStatus.FAILED },
+      data: {
+        paymentStatus: PaymentStatus.FAILED,
+        failureReason: PaymentFailureReason.CHECKOUT_FAILED,
+      },
     })
     throw error
   }
 }
+
+/** After a lease ends, the tenant may pay what they still owe, and no more */
+async function checkArrearsPayment(
+  lease: Parameters<typeof scheduleFor>[0] & { id: string; rentCurrency: string },
+  input: CheckoutInput,
+) {
+  if (input.type !== PaymentType.RENT) {
+    throw new AppError('This lease has ended: only unpaid rent can be paid', 409)
+  }
+  const paid = await prisma.payment.aggregate({
+    where: { leaseId: lease.id, ...countedRentPayment },
+    _sum: { amount: true },
+  })
+  const { dueNow } = scheduleFor(
+    lease,
+    paid._sum.amount ?? new Prisma.Decimal(0),
+    new Date(),
+  )
+  if (dueNow.lte(0)) {
+    throw new AppError('This lease has ended and nothing is owed on it', 409)
+  }
+  if (dueNow.lt(input.amount)) {
+    throw new AppError(
+      `This lease has ended: you can pay up to ${lease.rentCurrency} ${dueNow.toFixed(2)}, what is still owed`,
+      409,
+    )
+  }
+}
+
+/**
+ * We gave up waiting for it, but it may still have been paid: the one kind of
+ * failure that Paystack can overturn.
+ */
+const expiredUnpaid = {
+  paymentStatus: PaymentStatus.FAILED,
+  failureReason: PaymentFailureReason.EXPIRED,
+} satisfies Prisma.PaymentWhereInput
+
+const isExpiredUnpaid = (p: {
+  paymentStatus: PaymentStatus | null
+  failureReason: PaymentFailureReason | null
+}) =>
+  p.paymentStatus === PaymentStatus.FAILED &&
+  p.failureReason === PaymentFailureReason.EXPIRED
 
 const CHANNEL_TO_METHOD: Record<string, PaymentMethod> = {
   card: PaymentMethod.CARD,
@@ -269,8 +335,9 @@ const CHANNEL_TO_METHOD: Record<string, PaymentMethod> = {
 
 /**
  * Applies what Paystack says about a transaction to our payment. Safe to call
- * any number of times, in any order (webhook retries, verify calls):
- * a payment only ever moves out of PENDING once.
+ * any number of times, in any order (webhook retries, verify calls, the
+ * stale-checkout job): a payment only ever moves out of PENDING once. The
+ * exception is one we expired ourselves, which a success still completes.
  */
 export async function reconcile(tx: paystack.PaystackTransaction) {
   const payment = await prisma.payment.findUnique({
@@ -280,8 +347,12 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
     logger.warn(`Paystack event for unknown reference ${tx.reference}`)
     return null
   }
-  if (payment.paymentStatus !== PaymentStatus.PENDING) {
+  const revive = isExpiredUnpaid(payment) && tx.status === 'success'
+  if (payment.paymentStatus !== PaymentStatus.PENDING && !revive) {
     return payment // already settled: duplicate or late event
+  }
+  if (revive) {
+    logger.warn(`Expired checkout ${tx.reference} was paid after all`)
   }
 
   let next: Prisma.PaymentUpdateManyMutationInput | null = null
@@ -298,6 +369,7 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
         method: tx.channel ? CHANNEL_TO_METHOD[tx.channel] ?? null : null,
         feeAmount:
           tx.fees != null ? new Prisma.Decimal((tx.fees / 100).toFixed(2)) : null,
+        failureReason: null,
       }
     } else {
       logger.error('Paystack amount/currency mismatch', {
@@ -305,17 +377,26 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
         expected: { amount: payment.amount.toString(), currency: payment.currency },
         received: { amount: tx.amount, currency: tx.currency },
       })
-      next = { paymentStatus: PaymentStatus.FAILED }
+      next = {
+        paymentStatus: PaymentStatus.FAILED,
+        failureReason: PaymentFailureReason.AMOUNT_MISMATCH,
+      }
     }
   } else if (tx.status === 'failed' || tx.status === 'reversed') {
-    next = { paymentStatus: PaymentStatus.FAILED }
+    next = {
+      paymentStatus: PaymentStatus.FAILED,
+      failureReason: PaymentFailureReason.DECLINED,
+    }
   }
   // 'abandoned', 'ongoing', ...: the tenant may still finish; stay PENDING
 
   if (next) {
     // Conditional update: if two events race, only the first one changes the row
     await prisma.payment.updateMany({
-      where: { id: payment.id, paymentStatus: PaymentStatus.PENDING },
+      where: {
+        id: payment.id,
+        OR: [{ paymentStatus: PaymentStatus.PENDING }, expiredUnpaid],
+      },
       data: next,
     })
   }
@@ -330,7 +411,7 @@ export async function verifyPayment(user: LocalUser, reference: string) {
   if (!payment) {
     throw new AppError('Payment not found', 404)
   }
-  if (payment.paymentStatus === PaymentStatus.PENDING) {
+  if (payment.paymentStatus === PaymentStatus.PENDING || isExpiredUnpaid(payment)) {
     await reconcile(await paystack.verifyTransaction(reference))
   }
   return getPayment(user, payment.id)

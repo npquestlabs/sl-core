@@ -15,6 +15,7 @@ import {
   LeaseDocumentKind,
   LeaseStatus,
   MaintenanceStatus,
+  PaymentFailureReason,
   PaymentMethod,
   PaymentStatus,
   PaymentType,
@@ -566,6 +567,12 @@ export const Payment = z.object({
   paidAt: date.nullable(),
   method: z.nativeEnum(PaymentMethod).nullable(),
   paymentStatus: z.nativeEnum(PaymentStatus).nullable(),
+  failureReason: z
+    .nativeEnum(PaymentFailureReason)
+    .nullable()
+    .describe(
+      'Why it FAILED. EXPIRED: still unpaid a day after checkout. Only an EXPIRED payment can still become COMPLETED, if Paystack reports the money arrived late.',
+    ),
   transactionRef: z.string().nullable(),
   feeAmount: money.nullable(),
   tenantFee: money.nullable().describe('Processing fee the tenant paid on top'),

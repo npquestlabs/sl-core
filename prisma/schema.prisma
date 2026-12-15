@@ -313,25 +313,28 @@ model PayoutAccount {
 model Payment {
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
 
-  leaseId              String         @map("lease_id") @db.Uuid
-  amount               Decimal        @db.Decimal(18, 2)
-  currency             String         @default("GHS") @db.VarChar(3)
+  leaseId              String                @map("lease_id") @db.Uuid
+  amount               Decimal               @db.Decimal(18, 2)
+  currency             String                @default("GHS") @db.VarChar(3)
   type                 PaymentType
-  dueDate              DateTime       @map("due_date") @db.Timestamptz(6)
-  paidAt               DateTime?      @default(now()) @map("paid_at") @db.Timestamptz(6)
+  dueDate              DateTime              @map("due_date") @db.Timestamptz(6)
+  paidAt               DateTime?             @default(now()) @map("paid_at") @db.Timestamptz(6)
   method               PaymentMethod?
-  paymentStatus        PaymentStatus? @default(PENDING) @map("payment_status")
-  transactionRef       String?        @unique @map("transaction_ref") @db.VarChar(255)
-  feeAmount            Decimal?       @map("fee_amount") @db.Decimal(18, 2)
-  receiptUrl           String?        @map("receipt_url") @db.VarChar(1023)
+  paymentStatus        PaymentStatus?        @default(PENDING) @map("payment_status")
+  /// Why a payment FAILED. EXPIRED (we gave up waiting) is the only one that can
+  /// still turn into COMPLETED, if Paystack later reports the money arrived.
+  failureReason        PaymentFailureReason? @map("failure_reason")
+  transactionRef       String?               @unique @map("transaction_ref") @db.VarChar(255)
+  feeAmount            Decimal?              @map("fee_amount") @db.Decimal(18, 2)
+  receiptUrl           String?               @map("receipt_url") @db.VarChar(1023)
   // Paystack subaccount the money was routed to (online payments only)
-  settlementSubaccount String?        @map("settlement_subaccount") @db.VarChar(100)
+  settlementSubaccount String?               @map("settlement_subaccount") @db.VarChar(100)
   // Processing fee the tenant paid on top of `amount` (online payments). `amount` is what
   // counts towards rent; Paystack charged amount + tenantFee.
-  tenantFee            Decimal?       @map("tenant_fee") @db.Decimal(18, 2)
-  createdAt            DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime?      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt            DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  tenantFee            Decimal?              @map("tenant_fee") @db.Decimal(18, 2)
+  createdAt            DateTime?             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime?             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?             @map("deleted_at") @db.Timestamptz(6)
 
   lease Lease @relation(fields: [leaseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -439,6 +442,13 @@ enum PaymentStatus {
   COMPLETED
   FAILED
   REFUNDED
+}
+
+enum PaymentFailureReason {
+  CHECKOUT_FAILED // Paystack refused to start the checkout
+  DECLINED // Paystack reported the charge failed or was reversed
+  AMOUNT_MISMATCH // Paystack charged a different amount or currency
+  EXPIRED // still unpaid 24 hours after checkout started
 }
 
 enum PaymentType {
@@ -577,4 +587,21 @@ model AgreementSignature {
 enum SigningParty {
   LANDLORD
   TENANT
+}
+
+/// One row per background job. A server runs a job only after claiming its row
+/// with a conditional UPDATE, so with several servers each run happens once.
+/// The claim expires (locked_until), so a server that dies mid-run can't block it.
+model ScheduledJob {
+  name                String    @id @db.VarChar(100)
+  nextRunAt           DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  lockedBy            String?   @map("locked_by") @db.VarChar(255)
+  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastStartedAt       DateTime? @map("last_started_at") @db.Timestamptz(6)
+  lastFinishedAt      DateTime? @map("last_finished_at") @db.Timestamptz(6)
+  lastResult          Json?     @map("last_result")
+  lastError           String?   @map("last_error")
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+
+  @@map("scheduled_jobs")
 }

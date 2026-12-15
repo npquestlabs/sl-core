@@ -557,9 +557,9 @@ const leasePaths: ZodOpenApiPathsObject = {
   '/leases/arrears': {
     get: op({
       tag: 'Rent',
-      summary: 'Active leases with overdue rent, worst first',
+      summary: 'Leases with overdue rent, worst first',
       description:
-        'Rent is overdue 5 days after its due date. Computed from the leases and completed payments on each request.',
+        'Active and ended (EXPIRED) leases: a debt stays listed after the lease ends. Rent is overdue 5 days after its due date. Computed from the leases and completed payments on each request.',
       access: ['Staff'],
       responses: { 200: ok('Leases in arrears', S.ArrearsList) },
     }),
@@ -880,13 +880,15 @@ const paymentPaths: ZodOpenApiPathsObject = {
         '3. When Paystack sends them back, call `GET /payments/verify/{reference}`.',
         '',
         "Money goes straight to the landlord's payout account; the platform never holds it. The tenant pays the processing fee.",
+        '',
+        'A checkout still unpaid after a day is marked FAILED with failureReason EXPIRED. On an ended (EXPIRED) lease the tenant can pay rent they still owe, up to that amount.',
       ].join('\n'),
       access: ['Tenant'],
       body: CheckoutSchema,
       responses: { 201: ok('Checkout started', S.Checkout) },
       errors: {
-        404: 'Lease not found, not mine, or not active',
-        409: "The landlord hasn't set up online payments yet",
+        404: 'Lease not found, not mine, or neither active nor ended',
+        409: "The landlord hasn't set up online payments yet; or the lease has ended and the payment isn't rent, or is more than what is owed",
         502: 'Paystack is unreachable or failed; safe to retry',
         503: 'Online payments are not configured on this server',
       },

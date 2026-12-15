@@ -50,6 +50,11 @@ export default z.object({
     .transform((u) => u?.replace(/\/+$/, '')),
   // Set to "chromium" to allow in-process Chrome in production (needs Chrome installed)
   pdfRenderer: z.enum(['chromium']).optional(),
+  // Background jobs run on every server unless switched off with "false"
+  jobsEnabled: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   allowedOrigins: z.array(z.string(), {
     required_error: 'ALLOWED ORIGINS is Mandatory',
   }),

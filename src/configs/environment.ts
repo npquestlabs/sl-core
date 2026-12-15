@@ -23,6 +23,7 @@ const variables = envSchema.parse({
   uploadDir: process.env.UPLOAD_DIR || undefined,
   gotenbergUrl: process.env.GOTENBERG_URL || undefined,
   pdfRenderer: process.env.PDF_RENDERER || undefined,
+  jobsEnabled: process.env.JOBS_ENABLED || undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',') || [],
 })
 
