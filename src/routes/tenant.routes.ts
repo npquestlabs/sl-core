@@ -5,13 +5,26 @@ import {
   validateParams,
   validateQuery,
 } from '../middlewares/validator.middleware'
-import { AddTenantSchema, ListTenantsQuerySchema } from '../schemas/tenant.schema'
+import {
+  AddTenantSchema,
+  ListTenantsQuerySchema,
+  UpdateMyTenantProfileSchema,
+} from '../schemas/tenant.schema'
 import { IdParamSchema } from '../schemas/extras.schema'
 import * as tenantController from '../controllers/tenant.controller'
 
 const router = Router()
 
 router.use(authenticate)
+
+// The tenant's own details. Before the Staff gate below, which guards the rest
+router.patch(
+  '/me',
+  expect(['Tenant']),
+  validateBody(UpdateMyTenantProfileSchema),
+  tenantController.updateMyProfile,
+)
+
 router.use(expect(['Staff']))
 
 router.post('/', validateBody(AddTenantSchema), tenantController.addTenant)

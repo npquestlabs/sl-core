@@ -26,6 +26,7 @@ model User {
 
   maintenanceRequests    MaintenanceRequest[]
   leaseDocumentsUploaded LeaseDocument[]
+  agreementSignatures    AgreementSignature[]
 
   staff  Staff?
   tenant Tenant?
@@ -38,15 +39,29 @@ model User {
 model Complex {
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
 
-  name        String    @db.VarChar(255)
-  countryCode String    @map("country_code") @db.Char(3)
-  cityName    String    @map("city_name")
+  name        String  @db.VarChar(255)
+  countryCode String  @map("country_code") @db.Char(3)
+  cityName    String  @map("city_name")
   address     String?
   description String?
   notes       String?
-  createdAt   DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  // Lease defaults: copied onto each new lease in this complex (a copy, not a link,
+  // so changing a default never changes a lease that was already agreed)
+  defaultHouseRules            String[] @default([]) @map("default_house_rules")
+  /// [{ item, payer: TENANT | LANDLORD }]
+  defaultUtilities             Json?    @map("default_utilities")
+  /// Deposit as a number of months of rent
+  defaultDepositMonths         Int?     @map("default_deposit_months")
+  defaultDepositRefundDays     Int?     @map("default_deposit_refund_days")
+  defaultLateFeeAmount         Decimal? @map("default_late_fee_amount") @db.Decimal(18, 2)
+  defaultLateFeeCap            Decimal? @map("default_late_fee_cap") @db.Decimal(18, 2)
+  defaultNoticeDays            Int?     @map("default_notice_days")
+  defaultInspectionNoticeHours Int?     @map("default_inspection_notice_hours")
+
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   units       Unit[]
   assignments ComplexAssignment[]
@@ -68,6 +83,12 @@ model Unit {
   rentDuration Int?     @map("rent_duration")
   rentUnit     String?  @map("rent_unit") @db.VarChar(24)
 
+  bedrooms     Int?
+  bathrooms    Int?
+  /// e.g. "balcony", "fitted kitchen": listed in the agreement's description of the premises
+  features     String[] @default([])
+  maxOccupants Int?     @map("max_occupants")
+
   createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
@@ -83,34 +104,54 @@ model Unit {
 model Lease {
   id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
 
-  unitId         String        @map("unit_id") @db.Uuid
-  tenantId       String        @map("tenant_id") @db.Uuid
-  staffId        String        @map("staff_id") @db.Uuid
-  startedAt      DateTime      @map("started_at") @db.Timestamptz(6)
-  endsAt         DateTime      @map("ends_at") @db.Timestamptz(6)
-  rentAmount     Decimal       @map("rent_amount") @db.Decimal(18, 2)
-  rentCurrency   String        @default("GHS") @db.VarChar(3)
+  unitId        String        @map("unit_id") @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  staffId       String        @map("staff_id") @db.Uuid
+  startedAt     DateTime      @map("started_at") @db.Timestamptz(6)
+  endsAt        DateTime      @map("ends_at") @db.Timestamptz(6)
+  rentAmount    Decimal       @map("rent_amount") @db.Decimal(18, 2)
+  rentCurrency  String        @default("GHS") @db.VarChar(3)
   // rentAmount is charged once per period of this length, from startedAt
-  rentFrequency  RentFrequency @default(MONTHLY) @map("rent_frequency")
-  advanceSeconds Int?          @default(0) @map("advance_seconds")
-  documentUrl    String?       @map("document_url")
-  status         LeaseStatus?  @default(ACTIVE)
-  rules          String?
-  noticePeriod   Int?          @default(30) @map("notice_period")
-  parentLeaseId  String?       @map("parent_lease_id") @db.Uuid
-  /// When the lease was ended early. Terminated leases are kept (history, arrears), not deleted
-  terminatedAt   DateTime?     @map("terminated_at") @db.Timestamptz(6)
-  createdAt      DateTime?     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime?     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  rentFrequency RentFrequency @default(MONTHLY) @map("rent_frequency")
+  /// Months of rent paid up front at signing (Act 220 s.25(5) caps this at 6; we warn, not block)
+  advanceMonths Int           @default(0) @map("advance_months")
+  documentUrl   String?       @map("document_url")
+  status        LeaseStatus?  @default(ACTIVE)
+  /// Days of notice the tenant gives to leave
+  noticePeriod  Int?          @default(30) @map("notice_period")
 
-  staff       Staff           @relation(fields: [staffId], references: [id], onUpdate: NoAction)
-  tenant      Tenant          @relation(fields: [tenantId], references: [id], onUpdate: NoAction)
-  unit        Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  // Terms written into the agreement. Editable only while the lease is a DRAFT
+  depositAmount           Decimal?          @map("deposit_amount") @db.Decimal(18, 2)
+  depositRefundDays       Int?              @map("deposit_refund_days")
+  lateFeeAmount           Decimal?          @map("late_fee_amount") @db.Decimal(18, 2)
+  lateFeeCap              Decimal?          @map("late_fee_cap") @db.Decimal(18, 2)
+  maxOccupants            Int?              @map("max_occupants")
+  /// [{ item, payer: TENANT | LANDLORD }]
+  utilities               Json?
+  houseRules              String[]          @default([]) @map("house_rules")
+  specialTerms            String?           @map("special_terms")
+  renewal                 RenewalOption?
+  earlyTermination        EarlyTermination? @map("early_termination")
+  inspectionNoticeHours   Int?              @map("inspection_notice_hours")
+  // Registration with the Rent Control Department, once the landlord has done it
+  rentControlRegisteredAt DateTime?         @map("rent_control_registered_at") @db.Timestamptz(6)
+  rentControlRef          String?           @map("rent_control_ref") @db.VarChar(100)
+
+  parentLeaseId String?   @map("parent_lease_id") @db.Uuid
+  /// When the lease was ended early. Terminated leases are kept (history, arrears), not deleted
+  terminatedAt  DateTime? @map("terminated_at") @db.Timestamptz(6)
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  staff       Staff            @relation(fields: [staffId], references: [id], onUpdate: NoAction)
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onUpdate: NoAction)
+  unit        Unit             @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   payments    Payment[]
-  parentLease Lease?          @relation("LeaseRenewals", fields: [parentLeaseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  renewals    Lease[]         @relation("LeaseRenewals")
+  parentLease Lease?           @relation("LeaseRenewals", fields: [parentLeaseId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  renewals    Lease[]          @relation("LeaseRenewals")
   documents   LeaseDocument[]
+  agreements  LeaseAgreement[]
 
   @@index([staffId], map: "leases_idx_staff_id")
   @@index([parentLeaseId], map: "leases_idx_parent_lease_id")
@@ -130,6 +171,16 @@ model Staff {
   lastName   String  @map("last_name") @db.VarChar(255)
   middleName String? @map("middle_name") @db.VarChar(255)
   phone      String? @db.VarChar(50)
+
+  // Landlord identity, printed on agreements, rent cards and receipts
+  businessName String? @map("business_name") @db.VarChar(255)
+  address      String? @db.VarChar(500)
+  idType       IdType? @map("id_type")
+  idNumber     String? @map("id_number") @db.VarChar(50)
+  /// Storage key of the letterhead logo (private file, never a URL)
+  logoKey      String? @map("logo_key") @db.VarChar(255)
+  /// Accent colour for their documents, "#RRGGBB"
+  brandColor   String? @map("brand_color") @db.Char(7)
 
   proofOfOwnership  String?   @map("proof_of_ownership")
   bankName          String?   @map("bank_name") @db.VarChar(100)
@@ -158,6 +209,12 @@ model Tenant {
   middleName String? @map("middle_name") @db.VarChar(255)
   phone      String? @db.VarChar(50)
   email      String? @db.VarChar(255)
+
+  // The tenant's own identity. One tenant record is shared by every landlord who
+  // adds them, so only the tenant edits these once the record exists
+  address  String? @db.VarChar(500)
+  idType   IdType? @map("id_type")
+  idNumber String? @map("id_number") @db.VarChar(50)
 
   createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -351,6 +408,7 @@ enum StaffRole {
 }
 
 enum LeaseStatus {
+  DRAFT
   ACTIVE
   PENDING
   TERMINATED
@@ -436,4 +494,77 @@ enum LeaseDocumentKind {
   ID_DOCUMENT
   INVENTORY
   OTHER
+}
+
+enum RenewalOption {
+  NONE
+  BY_AGREEMENT
+  AUTOMATIC
+}
+
+enum EarlyTermination {
+  NOT_ALLOWED
+  ADVANCE_REFUNDED_AFTER_NOTICE
+  ADVANCE_FORFEITED
+}
+
+/// One version of a lease's agreement, frozen when it is sent for signing.
+/// The lease row can still change while it is a draft; this row never does.
+/// A new version is made if terms change, and the older one is VOID.
+model LeaseAgreement {
+  id               String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  leaseId          String          @map("lease_id") @db.Uuid
+  version          Int
+  status           AgreementStatus @default(SENT)
+  /// Every term as it stood when sent: what both parties actually sign
+  terms            Json
+  /// Short code printed on each page, for checking a copy at /v/:code
+  verificationCode String          @unique @map("verification_code") @db.VarChar(16)
+  /// The rendered PDF, stored once all parties have signed
+  storageKey       String?         @unique @map("storage_key") @db.VarChar(255)
+  sha256           String?         @db.Char(64)
+  sentAt           DateTime        @default(now()) @map("sent_at") @db.Timestamptz(6)
+  signedAt         DateTime?       @map("signed_at") @db.Timestamptz(6)
+  voidedAt         DateTime?       @map("voided_at") @db.Timestamptz(6)
+
+  lease      Lease                @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  signatures AgreementSignature[]
+
+  @@unique([leaseId, version])
+  @@map("lease_agreements")
+}
+
+enum AgreementStatus {
+  SENT
+  SIGNED
+  VOID
+}
+
+/// Evidence that one party signed one agreement version
+model AgreementSignature {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  agreementId    String       @map("agreement_id") @db.Uuid
+  party          SigningParty
+  userId         String       @map("user_id") @db.Uuid
+  /// The name exactly as typed
+  typedName      String       @map("typed_name") @db.VarChar(255)
+  /// Where the signing code went (masked), e.g. "+233 24 *** 7781"
+  otpSentTo      String       @map("otp_sent_to") @db.VarChar(255)
+  ipAddress      String?      @map("ip_address") @db.VarChar(64)
+  userAgent      String?      @map("user_agent") @db.VarChar(512)
+  witnessName    String?      @map("witness_name") @db.VarChar(255)
+  witnessAddress String?      @map("witness_address") @db.VarChar(500)
+  witnessPhone   String?      @map("witness_phone") @db.VarChar(50)
+  signedAt       DateTime     @default(now()) @map("signed_at") @db.Timestamptz(6)
+
+  agreement LeaseAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id])
+
+  @@unique([agreementId, party])
+  @@map("agreement_signatures")
+}
+
+enum SigningParty {
+  LANDLORD
+  TENANT
 }

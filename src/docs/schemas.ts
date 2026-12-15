@@ -8,6 +8,8 @@
  */
 import { z } from 'zod'
 import {
+  EarlyTermination,
+  IdType,
   LeaseDocumentKind,
   LeaseStatus,
   MaintenanceStatus,
@@ -15,6 +17,7 @@ import {
   PaymentStatus,
   PaymentType,
   PayoutAccountType,
+  RenewalOption,
   RentFrequency,
   StaffRole,
   UnitType,
@@ -58,7 +61,23 @@ const person = {
   phone: z.string().nullable(),
 }
 
-export const StaffProfile = z.object({ ...person, ...timestamps })
+const Utilities = z
+  .array(z.object({ item: z.string(), payer: z.enum(['TENANT', 'LANDLORD']) }))
+  .describe('Who pays for each utility')
+
+export const StaffProfile = z.object({
+  ...person,
+  businessName: z.string().nullable(),
+  address: z.string().nullable(),
+  idType: z.nativeEnum(IdType).nullable(),
+  idNumber: z.string().nullable().describe('In full: this is your own profile'),
+  brandColor: z
+    .string()
+    .nullable()
+    .describe('Accent colour for your documents, #RRGGBB'),
+  hasLogo: z.boolean().describe('Fetch it from GET /staff/me/logo'),
+  ...timestamps,
+})
 export const TenantProfile = z.object({
   ...person,
   email: z.string().email().nullable(),
@@ -130,6 +149,14 @@ export const Complex = z.object({
   address: z.string().nullable(),
   description: z.string().nullable(),
   notes: z.string().nullable(),
+  defaultHouseRules: z.array(z.string()),
+  defaultUtilities: Utilities.nullable(),
+  defaultDepositMonths: z.number().int().nullable(),
+  defaultDepositRefundDays: z.number().int().nullable(),
+  defaultLateFeeAmount: money.nullable(),
+  defaultLateFeeCap: money.nullable(),
+  defaultNoticeDays: z.number().int().nullable(),
+  defaultInspectionNoticeHours: z.number().int().nullable(),
   ...timestamps,
 })
 
@@ -143,6 +170,10 @@ export const Unit = z.object({
   rentAmount: money.nullable(),
   rentCurrency: currency.nullable(),
   rentDuration: z.number().int().nullable(),
+  bedrooms: z.number().int().nullable(),
+  bathrooms: z.number().int().nullable(),
+  features: z.array(z.string()),
+  maxOccupants: z.number().int().nullable(),
   ...timestamps,
 })
 
@@ -228,11 +259,33 @@ export const Lease = z.object({
   rentAmount: money,
   rentCurrency: currency,
   rentFrequency: z.nativeEnum(RentFrequency),
-  advanceSeconds: z.number().int().nullable(),
+  advanceMonths: z
+    .number()
+    .int()
+    .describe('Months of rent paid up front at signing'),
   documentUrl: z.string().nullable(),
-  status: z.nativeEnum(LeaseStatus).nullable(),
-  rules: z.string().nullable(),
-  noticePeriod: z.number().int().nullable(),
+  status: z
+    .nativeEnum(LeaseStatus)
+    .nullable()
+    .describe('DRAFT: being prepared, editable, invisible to the tenant'),
+  noticePeriod: z
+    .number()
+    .int()
+    .nullable()
+    .describe('Days of notice the tenant gives to leave'),
+  depositAmount: money.nullable(),
+  depositRefundDays: z.number().int().nullable(),
+  lateFeeAmount: money.nullable(),
+  lateFeeCap: money.nullable(),
+  maxOccupants: z.number().int().nullable(),
+  utilities: Utilities.nullable(),
+  houseRules: z.array(z.string()),
+  specialTerms: z.string().nullable(),
+  renewal: z.nativeEnum(RenewalOption).nullable(),
+  earlyTermination: z.nativeEnum(EarlyTermination).nullable(),
+  inspectionNoticeHours: z.number().int().nullable(),
+  rentControlRegisteredAt: date.nullable(),
+  rentControlRef: z.string().nullable(),
   parentLeaseId: id.nullable().describe('Set when this lease renews another'),
   terminatedAt: date
     .nullable()
@@ -368,6 +421,12 @@ export const TenantView = z.object({
   middleName: z.string().nullable(),
   email: z.string().email().nullable(),
   phone: z.string().nullable(),
+  address: z.string().nullable(),
+  idType: z.nativeEnum(IdType).nullable(),
+  idNumber: z
+    .string()
+    .nullable()
+    .describe('Masked, e.g. GHA-1234•••••-0. Only the tenant sees it in full'),
   hasAccount: z.boolean().describe('Whether the tenant can log in yet'),
 })
 

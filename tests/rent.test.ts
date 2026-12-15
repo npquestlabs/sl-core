@@ -34,7 +34,7 @@ async function lease(
       tenantId: tenant.user.tenant!.id,
       startedAt: opts.startedAt.toISOString(),
       endsAt: addMonthsUTC(opts.startedAt, opts.months ?? 12).toISOString(),
-      advanceSeconds: 0,
+      advanceMonths: 0,
       noticePeriod: 30,
       ...(opts.rentFrequency && { rentFrequency: opts.rentFrequency }),
     })
@@ -150,7 +150,7 @@ describe('rent frequency', () => {
     const renewed = await request(app)
       .post(`/api/v1/leases/${l.id}/renew`)
       .set(auth(staff.token))
-      .send({ newEndsAt: addMonthsUTC(now(), 30).toISOString(), advanceSeconds: 0 })
+      .send({ newEndsAt: addMonthsUTC(now(), 30).toISOString(), advanceMonths: 0 })
       .expect(200)
     expect(renewed.body.rentFrequency).toBe('QUARTERLY')
   })
@@ -165,7 +165,7 @@ describe('rent frequency', () => {
         tenantId: tenant.user.tenant!.id,
         startedAt: now().toISOString(),
         endsAt: addMonthsUTC(now(), 12).toISOString(),
-        advanceSeconds: 0,
+        advanceMonths: 0,
         noticePeriod: 30,
         rentFrequency: 'WEEKLY',
       })

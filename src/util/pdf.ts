@@ -35,9 +35,9 @@ export type LeaseForPdf = {
   rentAmount: Money
   rentCurrency: string
   rentFrequency: RentFrequency
-  advanceSeconds: number | null
+  advanceMonths: number
   noticePeriod: number | null
-  rules: string | null
+  houseRules: string[]
   landlord: Person
   tenant: Person
   unit: {
@@ -117,12 +117,9 @@ const premises = (u: LeaseForPdf['unit']) =>
     .join(', ')
 
 /** Advance paid, in whole months where it divides evenly, else days. */
-function advance(seconds: number | null) {
-  if (!seconds || seconds <= 0) return 'None'
-  const days = Math.round(seconds / 86400)
-  return days % 30 === 0
-    ? `${days / 30} month${days === 30 ? '' : 's'}`
-    : `${days} day${days === 1 ? '' : 's'}`
+function advance(months: number) {
+  if (months <= 0) return 'None'
+  return `${months} month${months === 1 ? '' : 's'}`
 }
 
 // ---- layout -------------------------------------------------------------------
@@ -238,14 +235,14 @@ export function leaseAgreementPdf(lease: LeaseForPdf, now = new Date()) {
     'Rent',
     `${formatMoney(lease.rentCurrency, lease.rentAmount)} ${FREQUENCY[lease.rentFrequency]}`,
   )
-  field(doc, 'Advance paid', advance(lease.advanceSeconds))
+  field(doc, 'Advance paid', advance(lease.advanceMonths))
   doc.text(
     'Rent for each period is due on the first day of that period and is overdue five days after.',
   )
 
-  if (lease.rules?.trim()) {
-    section(doc, '5. Additional terms')
-    doc.text(lease.rules.trim())
+  if (lease.houseRules.length) {
+    section(doc, '5. House rules')
+    lease.houseRules.forEach((rule, i) => doc.text(`${i + 1}. ${rule}`))
   }
 
   section(doc, 'Signatures')

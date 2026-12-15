@@ -31,7 +31,7 @@ async function setupLease(owner: Session, leaseTenant: Session) {
       tenantId: leaseTenant.user.tenant!.id,
       startedAt: daysFromNow(0),
       endsAt: daysFromNow(365),
-      advanceSeconds: 0,
+      advanceMonths: 0,
       noticePeriod: 30,
     })
   if (res.status !== 201) throw new Error(res.text)

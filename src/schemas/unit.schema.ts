@@ -1,6 +1,16 @@
 import z from 'zod'
 import { UnitType } from '../../generated/prisma'
 
+const count = (max: number) => z.number().int().min(0).max(max)
+
+/** What the agreement says the premises are: rooms and notable features */
+const premisesFields = {
+  bedrooms: count(50).optional(),
+  bathrooms: count(50).optional(),
+  features: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+  maxOccupants: count(100).optional(),
+}
+
 export const CreateUnitSchema = z.object({
   type: z.nativeEnum(UnitType),
   label: z.string().optional().default(''),
@@ -8,20 +18,21 @@ export const CreateUnitSchema = z.object({
   notes: z.string().optional(),
   rentAmount: z.number().optional(),
   rentCurrency: z.string().optional(),
-  rentAdvance: z.number().optional(),
   rentDuration: z.number().optional(),
+  ...premisesFields,
 })
 
+// No defaults here: a default would overwrite the stored value on every update
 export const UpdateUnitSchema = z
   .object({
     type: z.nativeEnum(UnitType).optional(),
-    label: z.string().optional().default(''),
-    desciption: z.string().optional(),
+    label: z.string().trim().min(1).max(100).optional(),
+    description: z.string().optional(),
     notes: z.string().optional(),
     rentAmount: z.number().optional(),
     rentCurrency: z.string().optional(),
-    rentAdvance: z.number().optional(),
     rentDuration: z.number().optional(),
+    ...premisesFields,
   })
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'At least one allowed field is required for update',

@@ -33,12 +33,14 @@ import {
   LeaseDocumentParamSchema,
   MyLeasesQuerySchema,
   RenewLeaseSchema,
+  UpdateLeaseSchema,
 } from '../schemas/lease.schema'
 import { LeaseDocumentKind } from '../../generated/prisma'
 import {
   AcceptInviteSchema,
   AddTenantSchema,
   ListTenantsQuerySchema,
+  UpdateMyTenantProfileSchema,
 } from '../schemas/tenant.schema'
 import {
   CheckoutSchema,
@@ -248,8 +250,56 @@ const userPaths: ZodOpenApiPathsObject = {
       tag: 'Staff',
       summary: 'Update my staff profile',
       access: ['Staff'],
+      description:
+        'Your legal name, business name, address, ID and document colour are printed on your agreements, rent cards and receipts.',
       body: UpdateStaffSchema,
       responses: { 200: ok('Updated profile', S.StaffProfile) },
+    }),
+  },
+  '/staff/me/logo': {
+    put: op({
+      tag: 'Staff',
+      summary: 'Upload my letterhead logo',
+      description:
+        'Send `multipart/form-data` with the image in a field named `file`. PNG or JPEG, judged by content, at most 2 MB. Replaces any previous logo.',
+      access: ['Staff'],
+      bodyContent: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['file'],
+            properties: {
+              file: { ...binary, description: 'PNG or JPEG, at most 2 MB' },
+            },
+          },
+        },
+      },
+      responses: {
+        200: ok(
+          'Stored',
+          z.object({ contentType: z.string(), sizeBytes: z.number().int() }),
+        ),
+      },
+      errors: {
+        400: 'No file attached',
+        413: 'Larger than 2 MB',
+        415: 'Not a PNG or JPEG',
+      },
+    }),
+    get: op({
+      tag: 'Staff',
+      summary: 'My letterhead logo',
+      access: ['Staff'],
+      responses: {
+        200: fileResponse('The image', ['image/png', 'image/jpeg']),
+      },
+      errors: { 404: 'No logo uploaded' },
+    }),
+    delete: op({
+      tag: 'Staff',
+      summary: 'Remove my letterhead logo',
+      access: ['Staff'],
+      responses: { 204: { description: 'Removed (or there was none)' } },
     }),
   },
   '/staff/summary': {
@@ -410,6 +460,24 @@ const tenantPaths: ZodOpenApiPathsObject = {
       responses: { 200: ok('Page of tenants', S.paged(S.TenantView)) },
     }),
   },
+  '/tenants/me': {
+    patch: op({
+      tag: 'Tenants',
+      summary: 'Update my own details (tenant)',
+      description:
+        'Address, phone and ID, as printed on agreements. Only the tenant can change these once their record exists, because every landlord they rent from shares it.',
+      access: ['Tenant'],
+      body: UpdateMyTenantProfileSchema,
+      responses: {
+        200: ok(
+          'My details, with my ID number in full',
+          S.TenantView.omit({ idNumber: true }).extend({
+            idNumber: z.string().nullable(),
+          }),
+        ),
+      },
+    }),
+  },
   '/tenants/{id}': {
     get: op({
       tag: 'Tenants',
@@ -445,13 +513,18 @@ const leasePaths: ZodOpenApiPathsObject = {
     post: op({
       tag: 'Leases',
       summary: 'Create a lease',
-      description:
+      description: [
         'The tenant must be in my address book (`POST /tenants`) and the unit in a complex I manage.',
+        '',
+        '- `draft: true` starts a DRAFT to edit (`PATCH /leases/{leaseId}`) and send for signing. Left out, the lease is ACTIVE at once (signed on paper).',
+        "- Terms left out are copied from the complex's defaults and the unit (deposit = default months x monthly rent). A copy, not a link: later changes to the defaults don't touch this lease.",
+        "- Rent defaults to the unit's rent.",
+      ].join('\n'),
       access: ['Staff'],
       body: CreateLeaseSchema,
       responses: { 201: ok('Created', S.Lease) },
       errors: {
-        400: 'Invalid input, or the unit has no rent set',
+        400: 'Invalid input, or no rent given and the unit has none',
         404: 'Unit or tenant not found, or no access',
         409: 'The unit is already leased for an overlapping period',
       },
@@ -496,6 +569,21 @@ const leasePaths: ZodOpenApiPathsObject = {
       params: leaseId,
       responses: { 200: ok('Lease', S.LeaseDetail) },
       errors: { 404: 'Not found, or no access' },
+    }),
+    patch: op({
+      tag: 'Leases',
+      summary: 'Edit a draft lease',
+      description:
+        "Only while the lease is a DRAFT. Once a lease is active its terms are what both sides agreed, so they can't be edited in place.",
+      access: ['Staff'],
+      params: leaseId,
+      body: UpdateLeaseSchema,
+      responses: { 200: ok('Updated lease', S.Lease) },
+      errors: {
+        400: 'Invalid input',
+        404: 'Not found, or no access',
+        409: 'The lease is not a draft',
+      },
     }),
   },
   '/leases/{leaseId}/balance': {

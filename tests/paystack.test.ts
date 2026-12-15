@@ -96,7 +96,7 @@ beforeAll(async () => {
       tenantId: tenant.user.tenant!.id,
       startedAt: daysFromNow(0),
       endsAt: daysFromNow(365),
-      advanceSeconds: 0,
+      advanceMonths: 0,
       noticePeriod: 30,
     })
   leaseId = lease.body.id

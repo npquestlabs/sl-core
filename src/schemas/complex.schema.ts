@@ -1,4 +1,5 @@
 import z from 'zod'
+import { complexDefaultFields } from './terms.schema'
 
 export const CreateComplexSchema = z.object({
   name: z
@@ -17,11 +18,6 @@ export const CreateComplexSchema = z.object({
     .string()
     .min(1, 'Country is required')
     .max(50, 'Country must be less than 50 characters'),
-  street: z
-    .string()
-    .min(1, 'Street is required')
-    .max(100, 'Street must be less than 100 characters')
-    .optional(),
   address: z
     .string()
     .min(1, 'Address is required')
@@ -32,6 +28,8 @@ export const CreateComplexSchema = z.object({
     .min(1, 'Notes are required')
     .max(500, 'Notes must be less than 500 characters')
     .optional(),
+  // Defaults copied onto each new lease in this complex
+  ...complexDefaultFields,
 })
 
 export const UpdateComplexSchema = z
@@ -56,11 +54,6 @@ export const UpdateComplexSchema = z
       .min(1, 'Country is required')
       .max(50, 'Country must be less than 50 characters')
       .optional(),
-    street: z
-      .string()
-      .min(1, 'Street is required')
-      .max(100, 'Street must be less than 100 characters')
-      .optional(),
     address: z
       .string()
       .min(1, 'Address is required')
@@ -71,6 +64,7 @@ export const UpdateComplexSchema = z
       .min(1, 'Notes are required')
       .max(500, 'Notes must be less than 500 characters')
       .optional(),
+    ...complexDefaultFields,
   })
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'At least one allowed field is required for update',

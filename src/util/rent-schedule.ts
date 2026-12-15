@@ -31,7 +31,7 @@ export function addMonthsUTC(d: Date, months: number): Date {
   )
 }
 
-const MONTHS_PER_PERIOD: Record<RentFrequency, number> = {
+export const MONTHS_PER_PERIOD: Record<RentFrequency, number> = {
   MONTHLY: 1,
   QUARTERLY: 3,
   BIANNUAL: 6,

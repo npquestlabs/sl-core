@@ -38,7 +38,7 @@ const createLease = async (
       tenantId,
       startedAt: daysFromNow(from),
       endsAt: daysFromNow(to),
-      advanceSeconds: 0,
+      advanceMonths: 0,
       noticePeriod: 30,
     })
   expect(res.status).toBe(201)

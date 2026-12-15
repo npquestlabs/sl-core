@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { address, identityFields, refineIdentity } from './terms.schema'
 
 export const LoginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -89,16 +90,21 @@ export const RegisterStageTwoSchema = z.object({
   user: RegisterUserSchema,
 })
 
-export const UpdateTenantSchema = z
-  .object({
-    deletedAt: z.date().optional(),
-  })
-  .refine((obj) => Object.keys(obj).length > 0, {
-    message: 'At least one allowed field is required for update',
-  })
-
 export const UpdateStaffSchema = z
   .object({
+    // Legal identity, as it should appear on agreements
+    firstName: z.string().trim().min(1).max(255).optional(),
+    lastName: z.string().trim().min(1).max(255).optional(),
+    middleName: z.string().trim().max(255).optional(),
+    phone: z.string().trim().min(7, 'Invalid phone number').max(50).optional(),
+    businessName: z.string().trim().min(1).max(255).optional(),
+    address: address.optional(),
+    ...identityFields,
+    brandColor: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour like #135C42')
+      .transform((c) => c.toUpperCase())
+      .optional(),
     proofOfOwnership: z.string().url('Invalid URL').optional(),
     bankName: z.string().optional(),
     bankAccount: z
@@ -108,6 +114,7 @@ export const UpdateStaffSchema = z
       .optional(),
     mobileMoneyNumber: z.string().optional(),
   })
+  .superRefine(refineIdentity)
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'At least one allowed field is required for update',
   })

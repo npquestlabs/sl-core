@@ -314,7 +314,7 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
       await request(app)
         .patch(`/api/v1/units/${unitId}`)
         .set('Authorization', `Bearer ${staffTokens1.access}`)
-        .send({ rent: 1234 })
+        .send({ rentAmount: 1234 })
         .expect(404) // not revealing resources the user can't access
     })
   })

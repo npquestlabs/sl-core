@@ -37,7 +37,7 @@ const leaseBody = (unitId: string, tenantId: string, from = 0, to = 365) => ({
   tenantId,
   startedAt: daysFromNow(from),
   endsAt: daysFromNow(to),
-  advanceSeconds: 0,
+  advanceMonths: 0,
   noticePeriod: 30,
 })
 
@@ -154,7 +154,7 @@ describe('Renew and terminate', () => {
     const renewed = await request(app)
       .post(`/api/v1/leases/${lease.id}/renew`)
       .set(auth(staff.token))
-      .send({ newEndsAt: daysFromNow(730), advanceSeconds: 0 })
+      .send({ newEndsAt: daysFromNow(730), advanceMonths: 0 })
       .expect(200)
 
     expect(renewed.body.parentLeaseId).toBe(lease.id)
@@ -166,7 +166,7 @@ describe('Renew and terminate', () => {
     await request(app)
       .post(`/api/v1/leases/${lease.id}/renew`)
       .set(auth(staff.token))
-      .send({ newEndsAt: daysFromNow(900), advanceSeconds: 0 })
+      .send({ newEndsAt: daysFromNow(900), advanceMonths: 0 })
       .expect(400)
   })
 
@@ -176,7 +176,7 @@ describe('Renew and terminate', () => {
     await request(app)
       .post(`/api/v1/leases/${lease.id}/renew`)
       .set(auth(staff.token))
-      .send({ newEndsAt: daysFromNow(100), advanceSeconds: 0 })
+      .send({ newEndsAt: daysFromNow(100), advanceMonths: 0 })
       .expect(400)
   })
 

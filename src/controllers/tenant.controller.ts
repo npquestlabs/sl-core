@@ -1,7 +1,11 @@
 import { Request, Response } from 'express'
 import z from 'zod'
 import * as tenantService from '../services/tenant.service'
-import { AcceptInviteInput, AddTenantInput } from '../schemas/tenant.schema'
+import {
+  AcceptInviteInput,
+  AddTenantInput,
+  UpdateMyTenantProfileInput,
+} from '../schemas/tenant.schema'
 import { PaginationSchema } from '../schemas/extras.schema'
 
 export const addTenant = async (req: Request, res: Response) => {
@@ -40,4 +44,12 @@ export const resendInvite = async (req: Request, res: Response) => {
 export const acceptInvite = async (req: Request, res: Response) => {
   const result = await tenantService.acceptInvite(req.body as AcceptInviteInput)
   return res.status(200).json(result)
+}
+
+export const updateMyProfile = async (req: Request, res: Response) => {
+  const tenant = await tenantService.updateMyProfile(
+    req.user!.tenant!.id,
+    req.body as UpdateMyTenantProfileInput,
+  )
+  return res.status(200).json(tenant)
 }

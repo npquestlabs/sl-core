@@ -5,6 +5,7 @@ import {
   CreateLeaseInput,
   MyLeasesQuery,
   RenewLeaseInput,
+  UpdateLeaseInput,
 } from '../schemas/lease.schema'
 
 /**
@@ -29,6 +30,16 @@ export const createLease = async (req: Request, res: Response) => {
  * Handles the renewal of an existing lease.
  * Requires the user to be an authenticated staff member with access to the lease's complex.
  */
+/** Edits a draft lease's terms (staff only; 409 once it is no longer a draft) */
+export const updateLease = async (req: Request, res: Response) => {
+  const lease = await leaseService.updateDraftLease(
+    req.params.leaseId,
+    req.user!.staff!.id,
+    req.body as UpdateLeaseInput,
+  )
+  return res.status(200).json(lease)
+}
+
 export const renewLease = async (req: Request, res: Response) => {
   const user = req.user
   if (!user?.staff) {

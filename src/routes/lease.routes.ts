@@ -11,6 +11,7 @@ import {
   LeaseIdParamSchema,
   MyLeasesQuerySchema,
   RenewLeaseSchema,
+  UpdateLeaseSchema,
   UploadLeaseDocumentSchema,
 } from '../schemas/lease.schema'
 import * as leaseController from '../controllers/lease.controller'
@@ -48,6 +49,14 @@ router.get(
   expect(['Staff', 'Tenant']),
   LeaseIdParam,
   leaseController.getLease,
+)
+
+router.patch(
+  '/:leaseId',
+  expect(['Staff']),
+  LeaseIdParam,
+  validateBody(UpdateLeaseSchema),
+  leaseController.updateLease,
 )
 
 router.get(

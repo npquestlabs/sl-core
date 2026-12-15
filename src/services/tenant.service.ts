@@ -5,14 +5,15 @@ import envConfig from '../configs/environment'
 import { AppError } from '../util/error'
 import { generateToken, verifyToken } from '../util/token'
 import { sendTenantInviteEmail } from '../util/email'
-import { UpdateTenantSchema } from '../schemas/user.schema'
 import {
   AcceptInviteInput,
   AddTenantInput,
   InviteTokenSchema,
+  UpdateMyTenantProfileInput,
 } from '../schemas/tenant.schema'
+import { maskIdNumber } from '../schemas/terms.schema'
 import { PaginationSchema } from '../schemas/extras.schema'
-import { Prisma, Tenant } from '../../generated/prisma'
+import { IdType, Prisma, Tenant } from '../../generated/prisma'
 import { PaginatedResponse } from '../types'
 import * as authService from './auth.service'
 
@@ -48,6 +49,10 @@ export type TenantView = {
   middleName: string | null
   email: string | null
   phone: string | null
+  address: string | null
+  idType: IdType | null
+  /** Masked for landlords: enough to recognise it, not enough to reuse it */
+  idNumber: string | null
   hasAccount: boolean
 }
 
@@ -60,6 +65,9 @@ export const toTenantView = (
   middleName: t.middleName,
   email: t.email ?? t.user?.email ?? null,
   phone: t.phone,
+  address: t.address,
+  idType: t.idType,
+  idNumber: maskIdNumber(t.idNumber),
   hasAccount: Boolean(t.userId),
 })
 
@@ -99,6 +107,9 @@ export async function addTenant(staffId: string, input: AddTenantInput) {
         middleName: input.middleName,
         email: input.email,
         phone: input.phone,
+        address: input.address,
+        idType: input.idType,
+        idNumber: input.idNumber,
       },
     }))
 
@@ -243,16 +254,19 @@ export async function acceptInvite({ token, password }: AcceptInviteInput) {
   return authService.loginWithEmail(user?.email ?? email, 'tenant')
 }
 
-export const updateTenant = async (
-  id: string,
-  data: z.infer<typeof UpdateTenantSchema>,
-) => {
+/**
+ * The tenant's own details. Only the tenant edits these: the record is shared
+ * by every landlord they rent from, so no one landlord may overwrite it.
+ * The tenant sees their own ID number in full.
+ */
+export async function updateMyProfile(
+  tenantId: string,
+  data: UpdateMyTenantProfileInput,
+) {
   const tenant = await prisma.tenant.update({
-    where: { id },
-    data: {
-      ...data,
-    },
+    where: { id: tenantId },
+    data,
+    include: { user: { select: { email: true } } },
   })
-
-  return tenant ?? null
+  return { ...toTenantView(tenant), idNumber: tenant.idNumber }
 }

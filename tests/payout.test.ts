@@ -184,7 +184,7 @@ describe('Online rent goes to the complex owner, tenant pays the fee', () => {
         tenantId: tenant.user.tenant!.id,
         startedAt: daysFromNow(-1),
         endsAt: daysFromNow(365),
-        advanceSeconds: 0,
+        advanceMonths: 0,
         noticePeriod: 30,
       })
       .expect(201)

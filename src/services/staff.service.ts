@@ -1,4 +1,9 @@
+import { randomUUID } from 'crypto'
 import { prisma } from '../configs/prisma'
+import { logger } from '../configs/logger'
+import { AppError } from '../util/error'
+import { detectFileType } from '../util/file-type'
+import { getStorage } from './storage.service'
 import z from 'zod'
 import { UpdateStaffSchema } from '../schemas/user.schema'
 import { LeaseStatus, MaintenanceStatus } from '../../generated/prisma'
@@ -16,7 +21,13 @@ export const updateStaff = async (
     },
   })
 
-  return staff ?? null
+  return presentStaff(staff)
+}
+
+/** The storage key is ours, not the client's business: say whether there is a logo */
+function presentStaff<T extends { logoKey: string | null }>(staff: T) {
+  const { logoKey, ...rest } = staff
+  return { ...rest, hasLogo: Boolean(logoKey) }
 }
 
 export const getStaffWithPopulatedUser = async (id: string) => {
@@ -34,7 +45,7 @@ export const getStaffWithPopulatedUser = async (id: string) => {
     },
   })
 
-  return staff ?? null
+  return staff ? presentStaff(staff) : null
 }
 
 export async function getSummary(staffId: string): Promise<StaffSummary> {
@@ -103,4 +114,70 @@ export async function getSummary(staffId: string): Promise<StaffSummary> {
     leasesInArrears: arrears.total.leases,
     totalArrears: arrears.total.overdue,
   }
+}
+
+// ---- Letterhead logo -------------------------------------------------------------
+
+export const MAX_LOGO_BYTES = 2 * 1024 * 1024 // a letterhead logo, not a photo shoot
+
+/**
+ * Stores a new logo and points the profile at it. Same order as lease uploads:
+ * bytes first, then the record, then the old file is removed. A crash between
+ * steps leaves at worst an unused file, never a profile pointing at nothing.
+ */
+export async function setLogo(staffId: string, data: Buffer) {
+  const detected = detectFileType(data)
+  if (!detected || detected.type === 'application/pdf') {
+    throw new AppError('A logo must be a PNG or JPEG image', 415)
+  }
+  if (data.length > MAX_LOGO_BYTES) {
+    throw new AppError('Logo is too large (max 2 MB)', 413)
+  }
+
+  const storage = getStorage()
+  const key = `logos/${staffId}/${randomUUID()}`
+  const { logoKey: oldKey } = await prisma.staff.findUniqueOrThrow({
+    where: { id: staffId },
+    select: { logoKey: true },
+  })
+
+  await storage.put(key, data)
+  try {
+    await prisma.staff.update({
+      where: { id: staffId },
+      data: { logoKey: key },
+    })
+  } catch (error) {
+    await storage.remove(key).catch(() => undefined)
+    throw error
+  }
+  if (oldKey) await removeQuietly(oldKey)
+  return { contentType: detected.type, sizeBytes: data.length }
+}
+
+export async function getLogo(staffId: string) {
+  const { logoKey } = await prisma.staff.findUniqueOrThrow({
+    where: { id: staffId },
+    select: { logoKey: true },
+  })
+  if (!logoKey) throw new AppError('No logo uploaded', 404)
+  const data = await getStorage().get(logoKey)
+  const contentType = detectFileType(data)?.type ?? 'application/octet-stream'
+  return { data, contentType }
+}
+
+export async function removeLogo(staffId: string) {
+  const { logoKey } = await prisma.staff.findUniqueOrThrow({
+    where: { id: staffId },
+    select: { logoKey: true },
+  })
+  if (!logoKey) return
+  await prisma.staff.update({ where: { id: staffId }, data: { logoKey: null } })
+  await removeQuietly(logoKey)
+}
+
+async function removeQuietly(key: string) {
+  await getStorage()
+    .remove(key)
+    .catch((e) => logger.error(`Old logo ${key} could not be removed`, e))
 }

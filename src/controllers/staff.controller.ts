@@ -55,3 +55,31 @@ export const getCurrentUser = async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to get current user' })
   }
 }
+
+/** PUT /staff/me/logo: multipart field "file", PNG or JPEG up to 2 MB */
+export const uploadLogo = async (req: Request, res: Response) => {
+  const result = await staffService.setLogo(
+    req.user!.staff!.id,
+    req.file!.buffer,
+  )
+  res.status(200).json(result)
+}
+
+export const getLogo = async (req: Request, res: Response) => {
+  const { data, contentType } = await staffService.getLogo(req.user!.staff!.id)
+  res
+    .status(200)
+    .set({
+      'Content-Type': contentType,
+      'Content-Length': String(data.length),
+      // The type came from the bytes; stop browsers second-guessing it
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    })
+    .end(data)
+}
+
+export const removeLogo = async (req: Request, res: Response) => {
+  await staffService.removeLogo(req.user!.staff!.id)
+  res.status(204).end()
+}

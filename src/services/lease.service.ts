@@ -1,11 +1,88 @@
 import { z } from 'zod'
 import { prisma } from '../configs/prisma'
 import { AppError } from '../util/error'
-import { CreateLeaseSchema, RenewLeaseSchema } from '../schemas/lease.schema'
-import { LeaseStatus, Prisma } from '../../generated/prisma'
+import {
+  CreateLeaseSchema,
+  RenewLeaseSchema,
+  UpdateLeaseInput,
+} from '../schemas/lease.schema'
+import {
+  Complex,
+  LeaseStatus,
+  Prisma,
+  RentFrequency,
+  Unit,
+} from '../../generated/prisma'
+import { MONTHS_PER_PERIOD } from '../util/rent-schedule'
 import { staffTenantScope } from './tenant.service'
 import { rentSummaries } from './rent.service'
 import { LocalUser } from '../types'
+
+/** status is nullable (old rows): "not DRAFT" must keep the nulls, which `not` alone drops */
+export const notDraft: Prisma.LeaseWhereInput = {
+  OR: [{ status: null }, { status: { not: LeaseStatus.DRAFT } }],
+}
+
+const LEASE_TERM_KEYS = [
+  'depositAmount',
+  'depositRefundDays',
+  'lateFeeAmount',
+  'lateFeeCap',
+  'maxOccupants',
+  'utilities',
+  'houseRules',
+  'specialTerms',
+  'renewal',
+  'earlyTermination',
+  'inspectionNoticeHours',
+] as const
+
+/**
+ * The terms a new lease starts with: whatever the landlord typed, and for the
+ * rest, the complex's defaults and the unit's facts. Copied, not linked: if
+ * the complex's defaults change later, leases already made keep their terms.
+ */
+export function termsFromDefaults(
+  input: Partial<CreateLeaseInputTerms>,
+  complex: Complex,
+  unit: Unit,
+  rent: { amount: Prisma.Decimal; frequency: RentFrequency },
+) {
+  // Deposit default is "N months of rent": convert the period rent to a month first
+  const monthly = rent.amount.div(MONTHS_PER_PERIOD[rent.frequency])
+  const depositAmount =
+    input.depositAmount ??
+    (complex.defaultDepositMonths != null
+      ? monthly.mul(complex.defaultDepositMonths).toDecimalPlaces(2)
+      : undefined)
+
+  return {
+    depositAmount,
+    depositRefundDays:
+      input.depositRefundDays ?? complex.defaultDepositRefundDays ?? undefined,
+    lateFeeAmount:
+      input.lateFeeAmount ?? complex.defaultLateFeeAmount ?? undefined,
+    lateFeeCap: input.lateFeeCap ?? complex.defaultLateFeeCap ?? undefined,
+    maxOccupants: input.maxOccupants ?? unit.maxOccupants ?? undefined,
+    utilities:
+      input.utilities ??
+      (complex.defaultUtilities as Prisma.InputJsonValue | null) ??
+      undefined,
+    houseRules: input.houseRules ?? complex.defaultHouseRules,
+    specialTerms: input.specialTerms,
+    renewal: input.renewal,
+    earlyTermination: input.earlyTermination,
+    inspectionNoticeHours:
+      input.inspectionNoticeHours ??
+      complex.defaultInspectionNoticeHours ??
+      undefined,
+  }
+}
+
+type CreateLeaseInputTerms = Pick<
+  z.infer<typeof CreateLeaseSchema>,
+  (typeof LEASE_TERM_KEYS)[number]
+>
 
 /** Staff managing the lease's complex, or the lease's own tenant. */
 export function leaseAccessScope(user: LocalUser): Prisma.LeaseWhereInput {
@@ -15,7 +92,8 @@ export function leaseAccessScope(user: LocalUser): Prisma.LeaseWhereInput {
       unit: { complex: { assignments: { some: { staffId: user.staff.id } } } },
     })
   }
-  if (user.tenant) or.push({ tenantId: user.tenant.id })
+  // Drafts are the landlord's work in progress: the tenant sees a lease once it's sent
+  if (user.tenant) or.push({ tenantId: user.tenant.id, ...notDraft })
   // No staff or tenant profile: match nothing
   return or.length ? { OR: or } : { id: { in: [] } }
 }
@@ -66,18 +144,20 @@ export const createLease = async (
   staffId: string,
   input: z.infer<typeof CreateLeaseSchema>,
 ) => {
-  const { unitId, tenantId, startedAt, endsAt } = input
+  const { unitId, tenantId, startedAt, endsAt, draft } = input
 
   // Verify the unit exists and the staff member is assigned to its complex
   const unit = await prisma.unit.findFirst({
     where: {
       id: unitId,
+      deletedAt: null,
       complex: {
         assignments: {
           some: { staffId },
         },
       },
     },
+    include: { complex: true },
   })
 
   if (!unit) {
@@ -87,12 +167,14 @@ export const createLease = async (
     )
   }
 
-  if (unit.rentAmount == null || unit.rentCurrency == null) {
-    throw new AppError(
-      `Unit ${unitId} is missing required rent information.`,
-      400,
-    )
+  const rentAmount =
+    input.rentAmount != null
+      ? new Prisma.Decimal(input.rentAmount)
+      : unit.rentAmount
+  if (rentAmount == null) {
+    throw new AppError('Give a rent amount: this unit has no rent set', 400)
   }
+  const rentFrequency = input.rentFrequency ?? RentFrequency.MONTHLY
 
   // The tenant must be in this landlord's address book (or already lease from them)
   const tenant = await prisma.tenant.findFirst({
@@ -116,14 +198,24 @@ export const createLease = async (
     throw new AppError('Unit is already leased for an overlapping period.', 409)
   }
 
-  // Create the lease record
+  const { complex, ...unitOnly } = unit
   const lease = await prisma.lease.create({
     data: {
-      ...input,
+      unitId,
+      tenantId,
       staffId,
-      rentAmount: unit.rentAmount,
-      rentCurrency: unit.rentCurrency,
-      status: 'ACTIVE',
+      startedAt,
+      endsAt,
+      rentAmount,
+      rentCurrency: unit.rentCurrency ?? 'GHS',
+      rentFrequency,
+      advanceMonths: input.advanceMonths,
+      noticePeriod: input.noticePeriod ?? complex.defaultNoticeDays ?? 30,
+      ...termsFromDefaults(input, complex, unitOnly, {
+        amount: rentAmount,
+        frequency: rentFrequency,
+      }),
+      status: draft ? LeaseStatus.DRAFT : LeaseStatus.ACTIVE,
     },
     include: {
       unit: true,
@@ -145,7 +237,7 @@ export const renewLease = async (
   staffId: string,
   input: z.infer<typeof RenewLeaseSchema>,
 ) => {
-  const { newEndsAt, ...restOfInput } = input
+  const { newEndsAt, advanceMonths, houseRules } = input
 
   // Find the lease and verify the staff member has permission to modify it
   const existingLease = await prisma.lease.findFirst({
@@ -190,7 +282,6 @@ export const renewLease = async (
   const [newLease] = await prisma.$transaction([
     prisma.lease.create({
       data: {
-        ...restOfInput,
         startedAt: newStartedAt,
         endsAt: newEndsAt,
         parentLeaseId: leaseId,
@@ -202,6 +293,10 @@ export const renewLease = async (
         rentCurrency: existingLease.rentCurrency,
         rentFrequency: existingLease.rentFrequency,
         noticePeriod: existingLease.noticePeriod,
+        advanceMonths,
+        // The renewal keeps the agreed terms unless the landlord changes them
+        ...termsOf(existingLease),
+        houseRules: houseRules ?? existingLease.houseRules,
       },
       include: {
         unit: true,
@@ -216,6 +311,55 @@ export const renewLease = async (
   ])
 
   return newLease
+}
+
+/** A lease's agreement terms, ready to write into another lease */
+function termsOf(lease: Prisma.LeaseGetPayload<object>) {
+  const terms: Record<string, unknown> = {}
+  for (const key of LEASE_TERM_KEYS) {
+    const value = lease[key]
+    if (value !== null) terms[key] = value
+  }
+  return terms as Partial<Prisma.LeaseUncheckedCreateInput>
+}
+
+/**
+ * Edits a DRAFT lease. An active lease's terms are what both sides agreed:
+ * changing them in place would make the agreement say something nobody signed,
+ * so this refuses anything but a draft.
+ */
+export async function updateDraftLease(
+  leaseId: string,
+  staffId: string,
+  input: UpdateLeaseInput,
+) {
+  const lease = await prisma.lease.findFirst({
+    where: {
+      id: leaseId,
+      deletedAt: null,
+      unit: { complex: { assignments: { some: { staffId } } } },
+    },
+  })
+  if (!lease) throw new AppError('Lease not found', 404)
+  if (lease.status !== LeaseStatus.DRAFT) {
+    throw new AppError('Only a draft lease can be edited', 409)
+  }
+
+  const startedAt = input.startedAt ?? lease.startedAt
+  const endsAt = input.endsAt ?? lease.endsAt
+  if (endsAt <= startedAt) {
+    throw new AppError('End date must be after start date', 400)
+  }
+  const lateFee = input.lateFeeAmount ?? lease.lateFeeAmount?.toNumber()
+  const lateFeeCap = input.lateFeeCap ?? lease.lateFeeCap?.toNumber()
+  if (lateFee != null && lateFeeCap != null && lateFeeCap < lateFee) {
+    throw new AppError('Late fee cap cannot be below the late fee', 400)
+  }
+
+  return prisma.lease.update({
+    where: { id: leaseId },
+    data: input,
+  })
 }
 
 /**
@@ -274,6 +418,12 @@ export const terminateLease = async (leaseId: string, staffId: string) => {
   if (leaseToTerminate.status === 'TERMINATED') {
     throw new AppError('Lease has already been terminated.', 400)
   }
+  if (leaseToTerminate.status === LeaseStatus.DRAFT) {
+    throw new AppError(
+      'A draft lease has not started, so it cannot be terminated',
+      409,
+    )
+  }
 
   const terminatedLease = await prisma.lease.update({
     where: { id: leaseId },
@@ -320,6 +470,7 @@ export async function listLeasesForTenant(
     where: {
       tenantId,
       deletedAt: null,
+      ...notDraft,
       ...(filter.status ? { status: filter.status } : {}),
     },
     orderBy: { startedAt: 'desc' },

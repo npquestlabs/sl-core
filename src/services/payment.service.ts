@@ -60,10 +60,14 @@ export async function recordPayment(
 ): Promise<{ payment: PaymentWithLease; created: boolean }> {
   const lease = await prisma.lease.findFirst({
     where: { id: input.leaseId, ...staffLeaseScope(staffId) },
-    select: { id: true, rentCurrency: true },
+    select: { id: true, rentCurrency: true, status: true },
   })
   if (!lease) {
     throw new AppError('Lease not found or access denied', 404)
+  }
+  // Nothing is owed on a lease nobody has agreed to yet
+  if (lease.status === LeaseStatus.DRAFT) {
+    throw new AppError('This lease is still a draft', 409)
   }
 
   if (input.transactionRef) {

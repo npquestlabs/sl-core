@@ -33,7 +33,7 @@ const leaseUnitTo = async (token: string, tenantId: string) => {
       tenantId,
       startedAt: daysFromNow(0),
       endsAt: daysFromNow(365),
-      advanceSeconds: 0,
+      advanceMonths: 0,
       noticePeriod: 30,
     })
 }
