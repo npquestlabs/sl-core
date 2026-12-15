@@ -70,6 +70,9 @@ const config: Config = {
   globalSetup: './tests/setup.ts',
   globalTeardown: './tests/teardown.ts',
 
+  // Runs in every test file
+  setupFilesAfterEnv: ['./tests/after-env.ts'],
+
   // A set of global variables that need to be available in all test environments
   // globals: {},
 

@@ -42,6 +42,14 @@ export default z.object({
   cloudinaryApiKey: z.string().optional(),
   cloudinaryApiSecret: z.string().optional(),
   uploadDir: z.string().default('./uploads'),
+  // PDF rendering: a Gotenberg container when set (production), else Chrome in-process
+  gotenbergUrl: z
+    .string()
+    .url()
+    .optional()
+    .transform((u) => u?.replace(/\/+$/, '')),
+  // Set to "chromium" to allow in-process Chrome in production (needs Chrome installed)
+  pdfRenderer: z.enum(['chromium']).optional(),
   allowedOrigins: z.array(z.string(), {
     required_error: 'ALLOWED ORIGINS is Mandatory',
   }),

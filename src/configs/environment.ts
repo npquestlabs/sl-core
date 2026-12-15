@@ -21,6 +21,8 @@ const variables = envSchema.parse({
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || undefined,
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || undefined,
   uploadDir: process.env.UPLOAD_DIR || undefined,
+  gotenbergUrl: process.env.GOTENBERG_URL || undefined,
+  pdfRenderer: process.env.PDF_RENDERER || undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',') || [],
 })
 

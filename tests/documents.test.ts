@@ -314,10 +314,12 @@ describe('Tenancy agreement and rent card', () => {
       /^inline; filename="tenancy-agreement-/,
     )
     expect(res.body.subarray(0, 5).toString()).toBe('%PDF-')
-    expect(pdfPageCount(res.body)).toBe(1) // no stray blank pages
-    expect(pdfText(res.body)).toContain('Page 1 of 1')
-
-    const text = pdfText(res.body)
+    const text = await pdfText(res.body)
+    // Every page is a numbered page of the document: no stray blank pages
+    const pages = pdfPageCount(res.body)
+    expect(pages).toBeGreaterThanOrEqual(1)
+    expect(pages).toBeLessThanOrEqual(3)
+    expect(text).toContain(`Page ${pages} of ${pages}`)
     expect(text).toContain('Tenancy Agreement')
     expect(text).toContain('Test staff') // landlord
     expect(text).toContain('Test tenant') // tenant
@@ -339,7 +341,7 @@ describe('Tenancy agreement and rent card', () => {
       })
       .expect(201)
     const lease = await createLease(added.body.tenant.id)
-    const text = pdfText(
+    const text = await pdfText(
       (await getPdf(`/api/v1/leases/${lease.id}/agreement`, landlord.token))
         .body,
     )
@@ -353,7 +355,7 @@ describe('Tenancy agreement and rent card', () => {
       .put(`/api/v1/leases/${lease.id}/terminate`)
       .set(auth(landlord.token))
       .expect(200)
-    const text = pdfText(
+    const text = await pdfText(
       (await getPdf(`/api/v1/leases/${lease.id}/agreement`, tenant.token)).body,
     )
     expect(text).toContain('Terminated early on')
@@ -373,14 +375,16 @@ describe('Tenancy agreement and rent card', () => {
         })
         .expect(201)
     }
-    const text = pdfText(
+    const text = await pdfText(
       (await getPdf(`/api/v1/leases/${lease.id}/rent-card`, tenant.token)).body,
     )
-    expect(text).toContain('Rent Card')
-    expect(text).toContain(`${prefix}-RC-1`)
-    expect(text).toContain(`${prefix}-RC-2`)
+    expect(text).toContain('Rent card · Test tenant')
+    const compact = text.replace(/\s/g, '') // long references wrap in their column
+    expect(compact).toContain(`${prefix}-RC-1`)
+    expect(compact).toContain(`${prefix}-RC-2`)
     expect(text).toContain('Cash')
-    expect(text).toContain('GHS 3,000.00') // total paid
+    expect(text).toContain('GHS 3,000') // paid so far
+    expect(text).toContain('3,000.00') // ledger total
   })
 
   it('keeps other people out', async () => {
@@ -417,10 +421,12 @@ describe('Payment receipts', () => {
       /^inline; filename="receipt-/,
     )
     expect(pdfPageCount(res.body)).toBe(1)
-    const text = pdfText(res.body)
-    expect(text).toContain('Payment Receipt')
+    const text = await pdfText(res.body)
+    expect(text).toMatch(/receipt/i)
+    expect(text).toContain('Received from')
     expect(text).toContain('PAID')
-    expect(text).toContain('GHS 1,500.00')
+    expect(text).toContain('1,500.00')
+    expect(text).toContain('One thousand five hundred Ghana cedis only')
     expect(text).not.toContain('Processing fee')
   })
 
@@ -431,10 +437,10 @@ describe('Payment receipts', () => {
       tenantFee: 29.84,
       transactionRef: `${prefix}-online`,
     })
-    const text = pdfText(
+    const text = await pdfText(
       (await getPdf(`/api/v1/payments/${p.id}/receipt`, landlord.token)).body,
     )
-    expect(text).toContain('GHS 29.84')
+    expect(text).toContain('29.84')
     expect(text).toContain('GHS 1,529.84')
     expect(text).toContain(`${prefix}-online`)
   })

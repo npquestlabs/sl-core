@@ -21,6 +21,8 @@ export type AgreementParty = {
   middleName: string | null
   lastName: string
   businessName?: string | null
+  /** The landlord's document colour when sent (older snapshots don't have it) */
+  brandColor?: string | null
   address: string | null
   idType: IdType | null
   idNumber: string | null
@@ -84,6 +86,7 @@ export function termsFromLease(lease: AgreementLease): AgreementTerms {
       middleName: staff.middleName,
       lastName: staff.lastName,
       businessName: staff.businessName,
+      brandColor: staff.brandColor,
       address: staff.address,
       idType: staff.idType,
       idNumber: staff.idNumber,

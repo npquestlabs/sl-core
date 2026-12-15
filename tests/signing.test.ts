@@ -294,10 +294,10 @@ describe('The whole signing flow', () => {
       res.body.sha256,
     )
 
-    const text = flat(pdfText(bytes))
-    expect(text).toContain('version 2')
+    const text = flat(await pdfText(bytes))
+    expect(text).toContain('Agreement v2')
     expect(text).toContain('Quiet hours 10 pm to 6 am')
-    expect(text).toContain('Signed electronically as')
+    expect(text).toContain('Signed electronically on')
     expect(text).toContain('Kwame Asare')
     expect(text).toContain(res.body.verificationCode)
     expect(text).toContain('section 25(5)') // 12 months' advance: the Act 220 acknowledgement
@@ -536,9 +536,10 @@ describe('Draft preview', () => {
     const res = await pdfBody(
       api('get', `/leases/${leaseId}/agreement`, landlord.token),
     ).expect(200)
-    const text = flat(pdfText(res.body))
-    expect(text).toContain('DRAFT: not signed')
-    expect(text).toContain('Signature: ____')
+    const text = flat(await pdfText(res.body))
+    expect(text).toContain('DRAFT · NOT SIGNED')
+    expect(text).toContain('Signature and date ____')
+    expect(text).not.toContain('Signed electronically')
     expect(text).not.toContain('section 25(5)') // 3 months is within the limit
   })
 })

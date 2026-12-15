@@ -24,6 +24,10 @@ jobs:
           node-version: '22.x'
 
       - name: npm install, build, and test
+        env:
+          # PDFs are rendered by Gotenberg (GOTENBERG_URL) in production, and
+          # App Service can't run Chrome: don't download it into the package
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: |
           npm install
           npm run build --if-present

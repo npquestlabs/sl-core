@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x' # Puppeteer needs 22.12+; matches production
           cache: 'npm'
 
       - name: Install dependencies
@@ -82,6 +82,11 @@ jobs:
 
       - name: Apply database migrations
         run: npx prisma migrate deploy
+
+      # Ubuntu 24.04 blocks the user namespaces Chrome's sandbox needs. Allow them
+      # rather than running the PDF tests with the sandbox switched off.
+      - name: Let headless Chrome use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run tests
         run: npm test

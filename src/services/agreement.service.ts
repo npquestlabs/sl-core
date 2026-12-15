@@ -33,7 +33,7 @@ import {
   termsFromLease,
   typedNameMatches,
 } from '../util/agreement-terms'
-import { leaseAgreementPdf } from '../util/pdf'
+import { leaseAgreementPdf, loadLogo } from '../documents'
 import { maskIdNumber } from '../schemas/terms.schema'
 import { SignAgreementInput } from '../schemas/agreement.schema'
 import { createOtp, verifyOtp } from './otp.service'
@@ -288,6 +288,7 @@ export async function agreementPdf(user: LocalUser, leaseId: string) {
     data: await leaseAgreementPdf(termsFromLease(lease), undefined, {
       draft: lease.status === LeaseStatus.DRAFT,
       terminatedAt: lease.terminatedAt,
+      logo: await loadLogo(lease.staff.logoKey),
     }),
   }
 }
@@ -448,29 +449,40 @@ export async function signAgreement(
  * the transaction fails the file is removed, so no record ever points at nothing.
  */
 async function completeAgreement(
-  lease: { id: string; unitId: string; startedAt: Date; endsAt: Date },
+  lease: {
+    id: string
+    unitId: string
+    startedAt: Date
+    endsAt: Date
+    staff: { logoKey: string | null }
+  },
   agreement: AgreementWithSignatures,
   signature: Prisma.AgreementSignatureUncheckedCreateInput & { signedAt: Date },
 ) {
   await assertNoOverlap(prisma, lease)
 
-  const pdf = await leaseAgreementPdf(agreement.terms as AgreementTerms, {
-    version: agreement.version,
-    verificationCode: agreement.verificationCode,
-    signatures: [
-      ...agreement.signatures,
-      {
-        ...signature,
-        ipAddress: signature.ipAddress ?? null,
-        signerAddress: signature.signerAddress ?? null,
-        signerIdType: signature.signerIdType ?? null,
-        signerIdNumber: signature.signerIdNumber ?? null,
-        witnessName: signature.witnessName ?? null,
-        witnessAddress: signature.witnessAddress ?? null,
-        witnessPhone: signature.witnessPhone ?? null,
-      },
-    ],
-  })
+  const pdf = await leaseAgreementPdf(
+    agreement.terms as AgreementTerms,
+    {
+      version: agreement.version,
+      verificationCode: agreement.verificationCode,
+      signatures: [
+        ...agreement.signatures,
+        {
+          ...signature,
+          ipAddress: signature.ipAddress ?? null,
+          signerAddress: signature.signerAddress ?? null,
+          signerIdType: signature.signerIdType ?? null,
+          signerIdNumber: signature.signerIdNumber ?? null,
+          witnessName: signature.witnessName ?? null,
+          witnessAddress: signature.witnessAddress ?? null,
+          witnessPhone: signature.witnessPhone ?? null,
+        },
+      ],
+    },
+    // The logo as it is now, baked into the signed original
+    { draft: false, logo: await loadLogo(lease.staff.logoKey) },
+  )
   const sha256 = createHash('sha256').update(pdf).digest('hex')
   const storageKey = `agreements/${lease.id}/v${agreement.version}-${sha256.slice(0, 16)}`
 

@@ -16,7 +16,7 @@ import {
 const Decimal = Prisma.Decimal
 
 /** Only money actually received for rent counts towards the rent balance. */
-const countedRentPayment: Prisma.PaymentWhereInput = {
+export const countedRentPayment: Prisma.PaymentWhereInput = {
   type: PaymentType.RENT,
   paymentStatus: PaymentStatus.COMPLETED,
   deletedAt: null,
@@ -34,7 +34,11 @@ type LeaseTerms = {
   terminatedAt: Date | null
 }
 
-function scheduleFor(lease: LeaseTerms, rentPaid: Prisma.Decimal, now: Date) {
+export function scheduleFor(
+  lease: LeaseTerms,
+  rentPaid: Prisma.Decimal,
+  now: Date,
+) {
   return computeRentSchedule(
     {
       startedAt: lease.startedAt,
