@@ -37,6 +37,11 @@ import {
 } from '../schemas/lease.schema'
 import { LeaseDocumentKind } from '../../generated/prisma'
 import {
+  RequestChangesSchema,
+  SignAgreementSchema,
+  VerificationCodeParamSchema,
+} from '../schemas/agreement.schema'
+import {
   AcceptInviteSchema,
   AddTenantSchema,
   ListTenantsQuerySchema,
@@ -635,6 +640,116 @@ const leasePaths: ZodOpenApiPathsObject = {
 const pdf = (what: string) =>
   fileResponse(`${what} (PDF, shown inline)`, ['application/pdf'])
 
+const signingPaths: ZodOpenApiPathsObject = {
+  '/leases/{leaseId}/agreement/send': {
+    post: op({
+      tag: 'Signing',
+      summary: 'Send a draft lease for signing',
+      description: [
+        "Freezes the draft's terms into a new agreement version and emails the tenant.",
+        '',
+        '- Any version already out for signing is voided',
+        '- Editing the draft afterwards voids this version too: send again',
+        '- The tenant needs an account (they sign in the app)',
+      ].join('\n'),
+      access: ['Staff'],
+      params: leaseId,
+      responses: { 201: ok('Sent', S.Agreement) },
+      errors: {
+        404: 'Not found, or no access',
+        409: 'Not a draft, the tenant has no account, or another active lease overlaps',
+      },
+    }),
+  },
+  '/leases/{leaseId}/agreements': {
+    get: op({
+      tag: 'Signing',
+      summary: 'Agreement versions of a lease',
+      description: 'Newest first, with who has signed and who signs next.',
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      responses: { 200: ok('Versions', z.array(S.Agreement)) },
+      errors: { 404: 'Not found, or no access' },
+    }),
+  },
+  '/leases/{leaseId}/agreement/code': {
+    post: op({
+      tag: 'Signing',
+      summary: 'Email me a code to sign',
+      description:
+        'For the landlord or tenant named in the agreement. The code signs this agreement version only, works once, and expires in 10 minutes. The tenant signs first.',
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      responses: { 200: ok('Code sent', S.SigningCodeSent) },
+      errors: {
+        403: 'You are not a party named in the agreement',
+        409: 'Nothing to sign, already signed, or the tenant has not signed yet',
+        429: 'A code was sent less than a minute ago',
+      },
+    }),
+  },
+  '/leases/{leaseId}/agreement/sign': {
+    post: op({
+      tag: 'Signing',
+      summary: 'Sign the agreement',
+      description: [
+        'Type your name as it appears in the agreement (middle name optional), give the emailed code, and confirm.',
+        '',
+        '- When the second party signs, the PDF is rendered once and stored with its SHA-256, and the lease becomes ACTIVE',
+        '- Your name, the code, the time, your IP and browser are recorded with the signature',
+      ].join('\n'),
+      access: ['Staff', 'Tenant'],
+      params: leaseId,
+      body: SignAgreementSchema,
+      responses: { 200: ok('Signed', S.Agreement) },
+      errors: {
+        400: "Invalid or expired code, the name doesn't match, or no address",
+        403: 'You are not a party named in the agreement',
+        409: 'Withdrawn, already signed, out of order, or another active lease overlaps',
+      },
+    }),
+  },
+  '/leases/{leaseId}/agreement/request-changes': {
+    post: op({
+      tag: 'Signing',
+      summary: 'Ask for changes before signing (tenant)',
+      description:
+        'Voids the version that was sent and emails the landlord your message. They edit the draft and send again.',
+      access: ['Tenant'],
+      params: leaseId,
+      body: RequestChangesSchema,
+      responses: { 200: ok('The voided version', S.Agreement) },
+      errors: { 409: 'Nothing to sign, or you already signed' },
+    }),
+  },
+  '/leases/{leaseId}/activate': {
+    post: op({
+      tag: 'Signing',
+      summary: 'Activate a draft signed on paper',
+      description:
+        'Upload the signed scan first (documents, kind SIGNED_AGREEMENT). Voids any version out for e-signing.',
+      access: ['Staff'],
+      params: leaseId,
+      responses: { 200: ok('The active lease', S.Lease) },
+      errors: {
+        409: 'Not a draft, no signed scan uploaded, or another active lease overlaps',
+      },
+    }),
+  },
+  '/verify/{code}': {
+    get: op({
+      tag: 'Signing',
+      summary: 'Check a signed agreement is genuine',
+      description:
+        "Public: no login. Compare the PDF's SHA-256 with `sha256`. Rate limited.",
+      access: 'public',
+      params: VerificationCodeParamSchema,
+      responses: { 200: ok('Status', S.AgreementCheck) },
+      errors: { 404: 'No agreement has this code' },
+    }),
+  },
+}
+
 const documentPaths: ZodOpenApiPathsObject = {
   '/leases/{leaseId}/agreement': {
     get: op({
@@ -996,6 +1111,7 @@ export const paths: ZodOpenApiPathsObject = {
   ...propertyPaths,
   ...tenantPaths,
   ...leasePaths,
+  ...signingPaths,
   ...documentPaths,
   ...paymentPaths,
   ...maintenancePaths,

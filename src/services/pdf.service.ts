@@ -5,12 +5,7 @@ import { PaymentStatus, PaymentType } from '../../generated/prisma'
 import { leaseAccessScope } from './lease.service'
 import { paymentAccessScope } from './payment.service'
 import { getLeaseBalance } from './rent.service'
-import {
-  LeaseForPdf,
-  leaseAgreementPdf,
-  receiptPdf,
-  rentCardPdf,
-} from '../util/pdf'
+import { LeaseForPdf, receiptPdf, rentCardPdf } from '../util/pdf'
 
 const person = {
   select: {
@@ -54,14 +49,6 @@ function forPdf(lease: LoadedLease): LeaseForPdf {
     ...rest,
     landlord: { ...staff, email: staff.user.email },
     tenant: { ...tenant, email: tenant.email ?? tenant.user?.email ?? null },
-  }
-}
-
-export async function leaseAgreement(user: LocalUser, leaseId: string) {
-  const lease = await loadLease(user, leaseId)
-  return {
-    fileName: `tenancy-agreement-${lease.id}.pdf`,
-    data: await leaseAgreementPdf(forPdf(lease)),
   }
 }
 

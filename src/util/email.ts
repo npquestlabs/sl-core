@@ -278,3 +278,112 @@ export const sendTenantInviteEmail = async (
     html: generateBaseHtml(subject, htmlContent),
   })
 }
+
+// ---- Tenancy agreement signing ------------------------------------------------
+
+/** Names and messages come from users: never put them into HTML raw */
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        c
+      ]!,
+  )
+
+function sendSimple(
+  to: string,
+  subject: string,
+  paragraphs: string[],
+  link?: { href: string; label: string },
+) {
+  const text = [
+    ...paragraphs,
+    link ? `${link.label}: ${link.href}` : '',
+    config.appName,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const html = generateBaseHtml(
+    esc(subject),
+    paragraphs.map((p) => `<p>${esc(p)}</p>`).join('') +
+      (link
+        ? `<p style="text-align: center;"><a href="${esc(link.href)}" class="button">${esc(link.label)}</a></p>`
+        : '') +
+      `<p>${esc(config.appName)}</p>`,
+  )
+  return sendEmail({
+    from: `"${config.appName}" <${config.appEmail}>`,
+    to,
+    subject,
+    text,
+    html,
+  })
+}
+
+const signLink = (leaseId: string) =>
+  `${config.tenantAppUrl}/leases/${encodeURIComponent(leaseId)}/agreement`
+
+export const sendAgreementToSignEmail = (
+  to: string,
+  tenantFirstName: string,
+  landlordName: string,
+  premises: string,
+  leaseId: string,
+) =>
+  sendSimple(
+    to,
+    `${landlordName} sent you a tenancy agreement to sign`,
+    [
+      `Hi ${tenantFirstName},`,
+      `${landlordName} has sent you the tenancy agreement for ${premises}. Read it, then sign it in the app with a code we email you, or ask for changes.`,
+    ],
+    { href: signLink(leaseId), label: 'Read and sign' },
+  )
+
+export const sendSigningCodeEmail = (
+  to: string,
+  code: string,
+  premises: string,
+) =>
+  sendSimple(to, 'Your code to sign the tenancy agreement', [
+    `Your code to sign the tenancy agreement for ${premises} is ${code}.`,
+    'It works once, for this agreement only, and expires in 10 minutes. If you did not ask to sign anything, ignore this email and tell your landlord.',
+  ])
+
+export const sendAgreementSignedByTenantEmail = (
+  to: string,
+  tenantName: string,
+  premises: string,
+) =>
+  sendSimple(to, `${tenantName} signed the tenancy agreement`, [
+    `${tenantName} has signed the tenancy agreement for ${premises}.`,
+    'Countersign it in Smart Landlord to make the lease active.',
+  ])
+
+export const sendAgreementCompletedEmail = (
+  to: string,
+  premises: string,
+  leaseId: string,
+) =>
+  sendSimple(
+    to,
+    'Your tenancy agreement is signed',
+    [
+      `Both parties have signed the tenancy agreement for ${premises}. The lease is now active.`,
+      'Download your copy any time. It carries a code anyone can use to check it is genuine.',
+    ],
+    { href: signLink(leaseId), label: 'View the agreement' },
+  )
+
+export const sendChangesRequestedEmail = (
+  to: string,
+  tenantName: string,
+  premises: string,
+  message: string,
+) =>
+  sendSimple(to, `${tenantName} asked for changes to the tenancy agreement`, [
+    `${tenantName} asked for changes to the tenancy agreement for ${premises} before signing:`,
+    `"${message}"`,
+    'The agreement they were sent is now void. Edit the draft lease and send it again.',
+  ])

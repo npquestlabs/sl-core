@@ -371,6 +371,9 @@ model MaintenanceRequest {
 model Otp {
   id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   email     String   @db.VarChar(255)
+  /// What the code is for: "auth" (register/login), or "agreement:<id>" to sign
+  /// one agreement version. A code only works for its own purpose.
+  purpose   String   @default("auth") @db.VarChar(100)
   // SHA-256 of the code, never the code itself (column kept as "otp")
   codeHash  String   @map("otp") @db.VarChar(64)
   // Wrong guesses so far; the code is burned after MAX_OTP_ATTEMPTS
@@ -379,7 +382,7 @@ model Otp {
   expiresAt DateTime @db.Timestamptz(6)
   used      Boolean  @default(false)
 
-  @@index([email], map: "otp_idx_email")
+  @@index([email, purpose], map: "otp_idx_email_purpose")
   @@map("otps")
 }
 
@@ -526,6 +529,8 @@ model LeaseAgreement {
   sentAt           DateTime        @default(now()) @map("sent_at") @db.Timestamptz(6)
   signedAt         DateTime?       @map("signed_at") @db.Timestamptz(6)
   voidedAt         DateTime?       @map("voided_at") @db.Timestamptz(6)
+  /// Why it was voided: replaced by a new version, changes requested, signed on paper
+  voidReason       String?         @map("void_reason") @db.VarChar(1000)
 
   lease      Lease                @relation(fields: [leaseId], references: [id], onDelete: Cascade)
   signatures AgreementSignature[]
@@ -552,6 +557,11 @@ model AgreementSignature {
   otpSentTo      String       @map("otp_sent_to") @db.VarChar(255)
   ipAddress      String?      @map("ip_address") @db.VarChar(64)
   userAgent      String?      @map("user_agent") @db.VarChar(512)
+  // What the signer declared about themselves when signing (their address
+  // may not have been known when the agreement was sent)
+  signerAddress  String?      @map("signer_address") @db.VarChar(500)
+  signerIdType   IdType?      @map("signer_id_type")
+  signerIdNumber String?      @map("signer_id_number") @db.VarChar(50)
   witnessName    String?      @map("witness_name") @db.VarChar(255)
   witnessAddress String?      @map("witness_address") @db.VarChar(500)
   witnessPhone   String?      @map("witness_phone") @db.VarChar(50)

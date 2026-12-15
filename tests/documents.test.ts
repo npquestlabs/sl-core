@@ -321,7 +321,9 @@ describe('Tenancy agreement and rent card', () => {
     expect(text).toContain('Tenancy Agreement')
     expect(text).toContain('Test staff') // landlord
     expect(text).toContain('Test tenant') // tenant
-    expect(text).toContain('GHS 1,500.00 per month')
+    expect(text.replace(/\s+/g, ' ')).toContain(
+      'One thousand five hundred Ghana cedis (GHS 1,500.00) per month',
+    )
     expect(text).toContain('Unit A1 (apartment), Test Court')
     expect(text).not.toMatch(/Date Signed: \d/) // nothing pre-signed
   })

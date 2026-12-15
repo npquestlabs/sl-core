@@ -14,6 +14,11 @@ import {
   UpdateLeaseSchema,
   UploadLeaseDocumentSchema,
 } from '../schemas/lease.schema'
+import * as agreementController from '../controllers/agreement.controller'
+import {
+  RequestChangesSchema,
+  SignAgreementSchema,
+} from '../schemas/agreement.schema'
 import * as leaseController from '../controllers/lease.controller'
 import * as documentController from '../controllers/document.controller'
 import { singleFile } from '../middlewares/upload.middleware'
@@ -79,6 +84,47 @@ router.put(
   expect(['Staff']),
   LeaseIdParam,
   leaseController.terminateLease,
+)
+
+// ---- Signing the agreement -----------------------------------------------------
+
+router.post(
+  '/:leaseId/agreement/send',
+  expect(['Staff']),
+  LeaseIdParam,
+  agreementController.send,
+)
+router.get(
+  '/:leaseId/agreements',
+  StaffOrTenant,
+  LeaseIdParam,
+  agreementController.list,
+)
+router.post(
+  '/:leaseId/agreement/code',
+  StaffOrTenant,
+  LeaseIdParam,
+  agreementController.requestCode,
+)
+router.post(
+  '/:leaseId/agreement/sign',
+  StaffOrTenant,
+  LeaseIdParam,
+  validateBody(SignAgreementSchema),
+  agreementController.sign,
+)
+router.post(
+  '/:leaseId/agreement/request-changes',
+  expect(['Tenant']),
+  LeaseIdParam,
+  validateBody(RequestChangesSchema),
+  agreementController.requestChanges,
+)
+router.post(
+  '/:leaseId/activate',
+  expect(['Staff']),
+  LeaseIdParam,
+  agreementController.activateOnPaper,
 )
 
 // ---- Documents: generated PDFs and uploaded files ----------------------------

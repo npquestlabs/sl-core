@@ -8,8 +8,10 @@
  */
 import { z } from 'zod'
 import {
+  AgreementStatus,
   EarlyTermination,
   IdType,
+  SigningParty,
   LeaseDocumentKind,
   LeaseStatus,
   MaintenanceStatus,
@@ -411,6 +413,110 @@ export const LeaseDocument = z
     }),
   })
   .describe('A file attached to a lease. Download it from .../file')
+
+// ---- agreements (signing) -------------------------------------------------------
+
+const AgreementPartyTerms = z.object({
+  firstName: z.string(),
+  middleName: z.string().nullable(),
+  lastName: z.string(),
+  businessName: z.string().nullable().optional(),
+  address: z.string().nullable(),
+  idType: z.nativeEnum(IdType).nullable(),
+  idNumber: z.string().nullable().describe('Masked'),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+})
+
+export const Agreement = z
+  .object({
+    id,
+    leaseId: id,
+    version: z.number().int(),
+    status: z
+      .nativeEnum(AgreementStatus)
+      .describe(
+        'SENT: out for signing. SIGNED: complete. VOID: withdrawn or replaced',
+      ),
+    awaiting: z
+      .nativeEnum(SigningParty)
+      .nullable()
+      .describe('Who signs next: the tenant first, then the landlord'),
+    verificationCode: z
+      .string()
+      .describe('Printed on the signed PDF; check at /verify/{code}'),
+    sha256: z.string().nullable().describe('Fingerprint of the signed PDF'),
+    sentAt: date,
+    signedAt: date.nullable(),
+    voidedAt: date.nullable(),
+    voidReason: z.string().nullable(),
+    signatures: z.array(
+      z.object({
+        party: z.nativeEnum(SigningParty),
+        typedName: z.string(),
+        signedAt: date,
+        otpSentTo: z.string().describe('Masked email the code went to'),
+        witnessName: z.string().nullable(),
+      }),
+    ),
+    terms: z
+      .object({
+        leaseId: id,
+        landlord: AgreementPartyTerms,
+        tenant: AgreementPartyTerms,
+        premises: z.object({
+          unitLabel: z.string(),
+          unitType: z.nativeEnum(UnitType).nullable(),
+          bedrooms: z.number().int().nullable(),
+          bathrooms: z.number().int().nullable(),
+          features: z.array(z.string()),
+          complexName: z.string(),
+          address: z.string().nullable(),
+          cityName: z.string(),
+        }),
+        startedAt: date,
+        endsAt: date,
+        rentAmount: money,
+        rentCurrency: currency,
+        rentFrequency: z.nativeEnum(RentFrequency),
+        advanceMonths: z.number().int(),
+        noticePeriodDays: z.number().int(),
+        depositAmount: money.nullable(),
+        depositRefundDays: z.number().int().nullable(),
+        lateFeeAmount: money.nullable(),
+        lateFeeCap: money.nullable(),
+        maxOccupants: z.number().int().nullable(),
+        utilities: Utilities,
+        houseRules: z.array(z.string()),
+        specialTerms: z.string().nullable(),
+        renewal: z.nativeEnum(RenewalOption).nullable(),
+        earlyTermination: z.nativeEnum(EarlyTermination).nullable(),
+        inspectionNoticeHours: z.number().int().nullable(),
+      })
+      .describe('Frozen when sent: exactly what is being signed'),
+  })
+  .describe("One version of a lease's agreement")
+
+export const SigningCodeSent = z.object({
+  sentTo: z.string().describe('Masked email'),
+  expiresInMinutes: z.number().int(),
+  code: z.string().optional().describe('Only outside production, for testing'),
+})
+
+export const AgreementCheck = z
+  .object({
+    verificationCode: z.string(),
+    version: z.number().int(),
+    status: z.nativeEnum(AgreementStatus),
+    sentAt: date,
+    signedAt: date.nullable(),
+    voidedAt: date.nullable(),
+    sha256: z
+      .string()
+      .nullable()
+      .describe("A genuine copy's SHA-256 equals this"),
+  })
+  .describe('Deliberately no names or terms')
 
 // ---- tenants (a landlord's address book) -------------------------------------
 

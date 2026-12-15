@@ -7,6 +7,7 @@ import {
   UpdateLeaseInput,
 } from '../schemas/lease.schema'
 import {
+  AgreementStatus,
   Complex,
   LeaseStatus,
   Prisma,
@@ -18,9 +19,16 @@ import { staffTenantScope } from './tenant.service'
 import { rentSummaries } from './rent.service'
 import { LocalUser } from '../types'
 
-/** status is nullable (old rows): "not DRAFT" must keep the nulls, which `not` alone drops */
-export const notDraft: Prisma.LeaseWhereInput = {
-  OR: [{ status: null }, { status: { not: LeaseStatus.DRAFT } }],
+/**
+ * What a tenant may see: every lease except a draft that hasn't been sent to
+ * them yet. status is nullable (old rows), and `not` alone would drop nulls.
+ */
+export const tenantVisible: Prisma.LeaseWhereInput = {
+  OR: [
+    { status: null },
+    { status: { not: LeaseStatus.DRAFT } },
+    { agreements: { some: { status: AgreementStatus.SENT } } },
+  ],
 }
 
 const LEASE_TERM_KEYS = [
@@ -84,6 +92,22 @@ type CreateLeaseInputTerms = Pick<
   (typeof LEASE_TERM_KEYS)[number]
 >
 
+/** Voids whatever agreement is out for signature, inside the caller's transaction */
+export function voidSentAgreements(
+  tx: Prisma.TransactionClient,
+  leaseId: string,
+  reason: string,
+) {
+  return tx.leaseAgreement.updateMany({
+    where: { leaseId, status: AgreementStatus.SENT },
+    data: {
+      status: AgreementStatus.VOID,
+      voidedAt: new Date(),
+      voidReason: reason,
+    },
+  })
+}
+
 /** Staff managing the lease's complex, or the lease's own tenant. */
 export function leaseAccessScope(user: LocalUser): Prisma.LeaseWhereInput {
   const or: Prisma.LeaseWhereInput[] = []
@@ -93,7 +117,7 @@ export function leaseAccessScope(user: LocalUser): Prisma.LeaseWhereInput {
     })
   }
   // Drafts are the landlord's work in progress: the tenant sees a lease once it's sent
-  if (user.tenant) or.push({ tenantId: user.tenant.id, ...notDraft })
+  if (user.tenant) or.push({ tenantId: user.tenant.id, ...tenantVisible })
   // No staff or tenant profile: match nothing
   return or.length ? { OR: or } : { id: { in: [] } }
 }
@@ -356,9 +380,14 @@ export async function updateDraftLease(
     throw new AppError('Late fee cap cannot be below the late fee', 400)
   }
 
-  return prisma.lease.update({
-    where: { id: leaseId },
-    data: input,
+  // The terms out for signature are no longer the terms on the table
+  return prisma.$transaction(async (tx) => {
+    await voidSentAgreements(
+      tx,
+      leaseId,
+      'The lease was edited after it was sent',
+    )
+    return tx.lease.update({ where: { id: leaseId }, data: input })
   })
 }
 
@@ -470,7 +499,7 @@ export async function listLeasesForTenant(
     where: {
       tenantId,
       deletedAt: null,
-      ...notDraft,
+      ...tenantVisible,
       ...(filter.status ? { status: filter.status } : {}),
     },
     orderBy: { startedAt: 'desc' },

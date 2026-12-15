@@ -30,6 +30,13 @@ export default z.object({
   paystackFeePercent: z.coerce.number().min(0).max(10).default(1.95),
   paymentCallbackUrl: z.string().url().optional(),
   tenantAppUrl: z.string().url().default('http://localhost:3000'),
+  // Where this API is reachable from outside, printed on signed agreements as the
+  // verification link. Trailing slash removed
+  publicApiUrl: z
+    .string()
+    .url()
+    .default('http://localhost:8000')
+    .transform((u) => u.replace(/\/+$/, '')),
   // File storage: Cloudinary when all three are set, else local disk (not in production)
   cloudinaryCloudName: z.string().optional(),
   cloudinaryApiKey: z.string().optional(),

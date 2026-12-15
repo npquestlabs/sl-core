@@ -14,14 +14,25 @@ const hash = (code: string) => crypto.createHash('sha256').update(code).digest('
 const sameHash = (a: string, b: string) =>
   a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
+/** Codes for logging in and registering. Other uses pass their own purpose. */
+export const AUTH_PURPOSE = 'auth'
+
 /**
- * Issues a new code for an email, replacing any previous one.
- * Refused with 429 if the last code was issued less than a minute ago.
+ * Issues a new code for an email and purpose, replacing any previous one for
+ * the same purpose. A code for one purpose never works for another: a sign-up
+ * code can't sign a contract, and asking for a signing code doesn't wipe a
+ * pending sign-up code. Refused with 429 within a minute of the last code.
  */
-export async function createOtp(email: string, code: string, expiresInMinutes = 10) {
+export async function createOtp(
+  email: string,
+  code: string,
+  expiresInMinutes = 10,
+  purpose = AUTH_PURPOSE,
+) {
   const recent = await prisma.otp.findFirst({
     where: {
       email,
+      purpose,
       createdAt: { gt: subSeconds(new Date(), OTP_RESEND_COOLDOWN_SECONDS) },
     },
   })
@@ -34,10 +45,11 @@ export async function createOtp(email: string, code: string, expiresInMinutes = 
 
   // Old codes must be gone *before* the new one exists: run in order, atomically
   const [, created] = await prisma.$transaction([
-    prisma.otp.deleteMany({ where: { email } }),
+    prisma.otp.deleteMany({ where: { email, purpose } }),
     prisma.otp.create({
       data: {
         email,
+        purpose,
         codeHash: hash(code),
         expiresAt: addMinutes(new Date(), expiresInMinutes),
       },
@@ -54,9 +66,13 @@ export async function createOtp(email: string, code: string, expiresInMinutes = 
  * the right one comes next. Both the counting and the consuming are conditional
  * updates, so concurrent requests can't race past the limit or reuse a code.
  */
-export async function verifyOtp(email: string, code: string): Promise<boolean> {
+export async function verifyOtp(
+  email: string,
+  code: string,
+  purpose = AUTH_PURPOSE,
+): Promise<boolean> {
   const current = await prisma.otp.findFirst({
-    where: { email, used: false, expiresAt: { gt: new Date() } },
+    where: { email, purpose, used: false, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: 'desc' },
   })
   if (!current || current.attempts >= MAX_OTP_ATTEMPTS) return false

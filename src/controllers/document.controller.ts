@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import * as pdfService from '../services/pdf.service'
+import * as agreementService from '../services/agreement.service'
 import * as leaseDocumentService from '../services/lease-document.service'
 import { UploadLeaseDocumentInput } from '../schemas/lease.schema'
 
@@ -29,7 +30,10 @@ const sendPdf = (res: Response, pdf: { data: Buffer; fileName: string }) =>
   sendFile(res, { ...pdf, contentType: 'application/pdf' }, 'inline')
 
 export const leaseAgreement = async (req: Request, res: Response) =>
-  sendPdf(res, await pdfService.leaseAgreement(req.user!, req.params.leaseId))
+  sendPdf(
+    res,
+    await agreementService.agreementPdf(req.user!, req.params.leaseId),
+  )
 
 export const rentCard = async (req: Request, res: Response) =>
   sendPdf(res, await pdfService.rentCard(req.user!, req.params.leaseId))
