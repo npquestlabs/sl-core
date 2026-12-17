@@ -15,6 +15,7 @@ import {
   LeaseDocumentKind,
   LeaseStatus,
   MaintenanceStatus,
+  NotificationKind,
   PaymentFailureReason,
   PaymentMethod,
   PaymentStatus,
@@ -654,6 +655,35 @@ export const MaintenanceRequest = z.object({
 })
 
 /** Named components: these show up as models in Swagger UI. */
+// ---- notifications ------------------------------------------------------------
+
+export const Notification = z.object({
+  id,
+  kind: z.nativeEnum(NotificationKind),
+  title: z.string(),
+  body: z
+    .string()
+    .describe(
+      'Plain text, paragraphs separated by a blank line. Show it as text, never as HTML.',
+    ),
+  link: z
+    .string()
+    .nullable()
+    .describe('Where to go in the tenant app, if anywhere'),
+  readAt: date.nullable(),
+  createdAt: date,
+})
+
+export const NotificationList = z.object({
+  data: z.array(Notification),
+  meta: PageMeta.extend({
+    unread: z
+      .number()
+      .int()
+      .describe('Unread notifications in total, for the badge'),
+  }),
+})
+
 export const responseComponents = {
   ErrorResponse,
   MessageResponse,
@@ -683,4 +713,6 @@ export const responseComponents = {
   Bank,
   StaffSummary,
   MaintenanceRequest,
+  Notification,
+  NotificationList,
 }

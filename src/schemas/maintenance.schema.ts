@@ -111,7 +111,8 @@ export const CompleteMaintenanceSchema = z.object({
       required_error: 'Completion date is required',
       invalid_type_error: 'Invalid completion date format',
     })
-    .default(new Date()),
+    // A function, so "now" is when the request arrives, not when the server started
+    .default(() => new Date()),
   cost: z
     .number({
       required_error: 'Actual cost is required',

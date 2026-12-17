@@ -10,6 +10,7 @@ import leaseRoutes from './lease.routes'
 import tenantRoutes from './tenant.routes'
 import payoutRoutes from './payout.routes'
 import verifyRoutes from './verify.routes'
+import notificationRoutes from './notification.routes'
 
 const router = express.Router()
 
@@ -28,5 +29,6 @@ router.use('/leases', leaseRoutes)
 router.use('/tenants', tenantRoutes)
 router.use('/payouts', payoutRoutes)
 router.use('/verify', verifyRoutes)
+router.use('/notifications', notificationRoutes)
 
 export default router

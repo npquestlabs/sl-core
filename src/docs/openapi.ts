@@ -66,6 +66,10 @@ export const openApiDocument = createDocument(
         description: "Where a landlord's online rent is paid out",
       },
       { name: 'Maintenance' },
+      {
+        name: 'Notifications',
+        description: 'In-app inbox; the same messages go out by email',
+      },
       { name: 'Health' },
     ],
     paths,

@@ -27,6 +27,7 @@ model User {
   maintenanceRequests    MaintenanceRequest[]
   leaseDocumentsUploaded LeaseDocument[]
   agreementSignatures    AgreementSignature[]
+  notifications          Notification[]
 
   staff  Staff?
   tenant Tenant?
@@ -604,4 +605,57 @@ model ScheduledJob {
   consecutiveFailures Int       @default(0) @map("consecutive_failures")
 
   @@map("scheduled_jobs")
+}
+
+enum NotificationKind {
+  RENT_DUE_SOON
+  RENT_OVERDUE
+  LEASE_ENDING
+  PAYMENT_RECEIVED
+  MAINTENANCE_REQUESTED
+  MAINTENANCE_SCHEDULED
+  MAINTENANCE_COMPLETED
+}
+
+enum EmailStatus {
+  PENDING // waiting to be sent (or retried after send_after)
+  SENDING // a sender has claimed it until locked_until
+  SENT
+  FAILED // gave up after the last attempt
+}
+
+/// One message to one person: their in-app inbox entry and, when they have an
+/// email address, the outbox row the sender job delivers from.
+model Notification {
+  id String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+
+  /// The recipient's account, for the in-app inbox (null: email only, e.g. a
+  /// tenant who hasn't signed up yet)
+  userId    String?          @map("user_id") @db.Uuid
+  /// Where the email goes (null: in-app only)
+  email     String?          @db.VarChar(255)
+  kind      NotificationKind
+  /// What makes this message unique, e.g. "rent-due:<lease>:<due date>:<user>".
+  /// Creating it twice is a no-op, so producers can run as often as they like.
+  dedupeKey String           @unique @map("dedupe_key") @db.VarChar(255)
+  title     String           @db.VarChar(255)
+  /// Plain text; paragraphs separated by blank lines
+  body      String
+  link      String?          @db.VarChar(1023)
+
+  emailStatus EmailStatus? @map("email_status")
+  attempts    Int          @default(0)
+  sendAfter   DateTime     @default(now()) @map("send_after") @db.Timestamptz(6)
+  lockedUntil DateTime?    @map("locked_until") @db.Timestamptz(6)
+  sentAt      DateTime?    @map("sent_at") @db.Timestamptz(6)
+  lastError   String?      @map("last_error")
+
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)], map: "notifications_idx_user_created")
+  @@index([emailStatus, sendAfter], map: "notifications_idx_outbox")
+  @@map("notifications")
 }

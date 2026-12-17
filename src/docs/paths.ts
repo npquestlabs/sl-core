@@ -9,6 +9,7 @@ import { z } from 'zod'
 import type { ZodOpenApiPathsObject } from 'zod-openapi'
 import { binary, fileResponse, op, ok, pathParams } from './op'
 import * as S from './schemas'
+import { NotificationsQuerySchema } from '../schemas/notification.schema'
 import {
   LoginSchema,
   RegisterStageOneSchema,
@@ -1095,6 +1096,42 @@ const maintenancePaths: ZodOpenApiPathsObject = {
   },
 }
 
+const notificationPaths: ZodOpenApiPathsObject = {
+  '/notifications': {
+    get: op({
+      tag: 'Notifications',
+      summary: 'My notifications, newest first',
+      description:
+        'Rent reminders, overdue notices, leases ending, payments received and maintenance updates. The same messages are emailed; `meta.unread` is for the badge.',
+      access: 'any',
+      query: NotificationsQuerySchema,
+      responses: { 200: ok('My notifications', S.NotificationList) },
+    }),
+  },
+  '/notifications/{id}/read': {
+    post: op({
+      tag: 'Notifications',
+      summary: 'Mark one as read',
+      description:
+        'Marking it again changes nothing and returns the same notification.',
+      access: 'any',
+      params: IdParamSchema,
+      responses: { 200: ok('The notification', S.Notification) },
+      errors: { 404: "Not found, or someone else's" },
+    }),
+  },
+  '/notifications/read-all': {
+    post: op({
+      tag: 'Notifications',
+      summary: 'Mark all as read',
+      access: 'any',
+      responses: {
+        200: ok('How many were marked', z.object({ marked: z.number().int() })),
+      },
+    }),
+  },
+}
+
 const healthPaths: ZodOpenApiPathsObject = {
   '/': {
     get: op({
@@ -1117,4 +1154,5 @@ export const paths: ZodOpenApiPathsObject = {
   ...documentPaths,
   ...paymentPaths,
   ...maintenancePaths,
+  ...notificationPaths,
 }

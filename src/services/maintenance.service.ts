@@ -9,21 +9,71 @@ import {
 } from '../schemas/maintenance.schema'
 import { AppError } from '../util/error'
 import { Prisma } from '../../generated/prisma'
+import { complexStaff, notify, userRecipient } from './notification.service'
+import * as msg from '../notifications/messages'
+
+/** What the notices need: where, what, and who reported it */
+const noticeSelect = {
+  id: true,
+  description: true,
+  scheduledFor: true,
+  unit: {
+    select: {
+      label: true,
+      complexId: true,
+      complex: { select: { name: true } },
+    },
+  },
+  creator: {
+    select: {
+      id: true,
+      email: true,
+      tenant: { select: { firstName: true, lastName: true } },
+      staff: { select: { firstName: true, lastName: true } },
+    },
+  },
+} satisfies Prisma.MaintenanceRequestSelect
+
+type NoticeView = Prisma.MaintenanceRequestGetPayload<{
+  select: typeof noticeSelect
+}>
+
+const reporterName = (c: NoticeView['creator']) => {
+  const p = c.tenant ?? c.staff
+  return p ? `${p.firstName} ${p.lastName}` : c.email
+}
+
+/** The reporter hears how it's going, unless they're the one who changed it */
+const toReporter = (r: NoticeView, actingUserId?: string | null) =>
+  r.creator.id === actingUserId ? [] : [userRecipient(r.creator)]
 
 export const createMaintenanceRequest = async (
   userId: string,
   unitId: string,
   data: CreateMaintenanceRequestInput,
 ) => {
-  const request = await prisma.maintenanceRequest.create({
-    data: {
-      creatorId: userId,
-      ...data,
-      unitId,
-    },
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.maintenanceRequest.create({
+      data: {
+        creatorId: userId,
+        ...data,
+        unitId,
+      },
+    })
+    const view = await tx.maintenanceRequest.findUniqueOrThrow({
+      where: { id: request.id },
+      select: noticeSelect,
+    })
+    const managers = (await complexStaff(tx, view.unit.complexId)).filter(
+      (m) => m.userId !== userId, // a landlord filing it themselves needn't be told
+    )
+    await notify(
+      tx,
+      msg.maintenanceRequested(view, reporterName(view.creator)),
+      managers,
+    )
+    return request
   })
-
-  return request
 }
 
 export const listMaintenanceRequestsOfStaff = async (
@@ -169,22 +219,32 @@ export const submitVendorResponse = async (
     throw new AppError('This request is not assigned to you', 403)
   }
 
-  const updatedRequest = await prisma.maintenanceRequest.update({
-    where: { id: requestId },
-    data: {
-      vendorResponse: input.vendorResponse,
-      scheduledFor: input.scheduledFor,
-      cost: input.cost,
-      costCurrency: 'GHS',
-      status: 'SCHEDULED',
-    },
-    include: {
-      unit: true,
-      vendor: { include: { user: { omit: { password: true } } } },
-    },
+  return prisma.$transaction(async (tx) => {
+    const updatedRequest = await tx.maintenanceRequest.update({
+      where: { id: requestId },
+      data: {
+        vendorResponse: input.vendorResponse,
+        scheduledFor: input.scheduledFor,
+        cost: input.cost,
+        costCurrency: 'GHS',
+        status: 'SCHEDULED',
+      },
+      include: {
+        unit: true,
+        vendor: { include: { user: { omit: { password: true } } } },
+      },
+    })
+    const view = await tx.maintenanceRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: noticeSelect,
+    })
+    await notify(
+      tx,
+      msg.maintenanceScheduled(view, view.scheduledFor),
+      toReporter(view, updatedRequest.vendor?.userId),
+    )
+    return updatedRequest
   })
-
-  return updatedRequest
 }
 
 export const completeMaintenanceRequest = async (
@@ -204,21 +264,32 @@ export const completeMaintenanceRequest = async (
     throw new AppError('This request is not assigned to you', 403)
   }
 
-  const updatedRequest = await prisma.maintenanceRequest.update({
-    where: { id: requestId },
-    data: {
-      completedAt: input.completedAt,
-      cost: input.cost,
-      status: 'COMPLETED',
-      paymentStatus: input.receiptUrl ? 'PAID' : 'PENDING',
-    },
-    include: {
-      unit: true,
-      vendor: { include: { user: { omit: { password: true } } } },
-    },
+  return prisma.$transaction(async (tx) => {
+    const updatedRequest = await tx.maintenanceRequest.update({
+      where: { id: requestId },
+      data: {
+        completedAt: input.completedAt,
+        cost: input.cost,
+        status: 'COMPLETED',
+        paymentStatus: input.receiptUrl ? 'PAID' : 'PENDING',
+      },
+      include: {
+        unit: true,
+        vendor: { include: { user: { omit: { password: true } } } },
+      },
+    })
+    const view = await tx.maintenanceRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: noticeSelect,
+    })
+    // The reporter, and the landlord who will be settling the vendor's bill
+    const managers = await complexStaff(tx, view.unit.complexId)
+    await notify(tx, msg.maintenanceCompleted(view), [
+      ...toReporter(view, updatedRequest.vendor?.userId),
+      ...managers,
+    ])
+    return updatedRequest
   })
-
-  return updatedRequest
 }
 
 export async function countMaintenances(

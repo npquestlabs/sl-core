@@ -18,6 +18,8 @@ import {
 import * as paystack from './paystack.service'
 import { payoutAccountForLease } from './payout.service'
 import { countedRentPayment, scheduleFor } from './rent.service'
+import { notify, tenantRecipient } from './notification.service'
+import { paymentReceived } from '../notifications/messages'
 import envConfig from '../configs/environment'
 import { LocalUser, PaginatedResponse } from '../types'
 
@@ -80,7 +82,8 @@ export async function recordPayment(
 
   const paidAt = input.paidAt ?? new Date()
   try {
-    const payment = await prisma.payment.create({
+    const payment = await prisma.$transaction(async (tx) => {
+      const created = await tx.payment.create({
       data: {
         leaseId: lease.id,
         amount: new Prisma.Decimal(input.amount.toFixed(2)),
@@ -98,6 +101,10 @@ export async function recordPayment(
             : undefined,
       },
       include: paymentInclude,
+      })
+      // In the same transaction: a recorded payment always tells the tenant
+      await notifyPaymentReceived(tx, created.id)
+      return created
     })
     return { payment, created: true }
   } catch (error) {
@@ -391,16 +398,46 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
   // 'abandoned', 'ongoing', ...: the tenant may still finish; stay PENDING
 
   if (next) {
-    // Conditional update: if two events race, only the first one changes the row
-    await prisma.payment.updateMany({
-      where: {
-        id: payment.id,
-        OR: [{ paymentStatus: PaymentStatus.PENDING }, expiredUnpaid],
-      },
-      data: next,
+    const update = next
+    await prisma.$transaction(async (db) => {
+      // Conditional update: if two events race, only the first one changes the row
+      const { count } = await db.payment.updateMany({
+        where: {
+          id: payment.id,
+          OR: [{ paymentStatus: PaymentStatus.PENDING }, expiredUnpaid],
+        },
+        data: update,
+      })
+      // ...and only that one tells the tenant
+      if (count === 1 && update.paymentStatus === PaymentStatus.COMPLETED) {
+        await notifyPaymentReceived(db, payment.id)
+      }
     })
   }
   return prisma.payment.findUnique({ where: { id: payment.id } })
+}
+
+async function notifyPaymentReceived(db: Prisma.TransactionClient, paymentId: string) {
+  const p = await db.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: {
+      id: true,
+      amount: true,
+      currency: true,
+      paidAt: true,
+      lease: {
+        select: {
+          id: true,
+          rentCurrency: true,
+          unit: { select: { label: true, complex: { select: { name: true } } } },
+          tenant: {
+            select: { userId: true, email: true, user: { select: { email: true } } },
+          },
+        },
+      },
+    },
+  })
+  await notify(db, paymentReceived(p.lease, p), [tenantRecipient(p.lease.tenant)])
 }
 
 /** Called by the app after Paystack redirects back: ask Paystack, never trust the browser. */

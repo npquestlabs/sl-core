@@ -387,3 +387,11 @@ export const sendChangesRequestedEmail = (
     `"${message}"`,
     'The agreement they were sent is now void. Edit the draft lease and send it again.',
   ])
+
+/** Notifications from the outbox (see notification.service); text is escaped here */
+export const sendNotificationEmail = (
+  to: string,
+  subject: string,
+  paragraphs: string[],
+  link?: { href: string; label: string },
+) => sendSimple(to, subject, paragraphs, link)

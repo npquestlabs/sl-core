@@ -160,6 +160,8 @@ describe('Chromium renderer', () => {
     await new Promise((r) => server.close(r))
   })
 
+  // This test starts its own Chrome. A cold start on a machine busy with the
+  // rest of the suite can take a while, so it gets more than the usual 20s.
   it('makes a PDF without fetching anything from the network', async () => {
     const pdf = await renderer.render(
       job(`
@@ -172,7 +174,7 @@ describe('Chromium renderer', () => {
     )
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
     expect(hits).toEqual([])
-  })
+  }, 60_000)
 })
 
 describe('Gotenberg renderer', () => {

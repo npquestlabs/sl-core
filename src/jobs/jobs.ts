@@ -13,6 +13,8 @@ import { logger } from '../configs/logger'
 import * as paystack from '../services/paystack.service'
 import { CHECKOUT_REF_PREFIX, reconcile } from '../services/payment.service'
 import { Job } from './runner'
+import { deliverPending } from '../services/notification.service'
+import { queueCalendarNotices } from '../notifications/scheduled'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -126,4 +128,7 @@ export const JOBS: Job[] = [
     run: settleStaleCheckouts,
   },
   { name: 'purge-expired-otps', everyMs: DAY, run: purgeExpiredOtps },
+  { name: 'queue-calendar-notices', everyMs: HOUR, run: queueCalendarNotices },
+  // Due again before the next tick, so it runs every tick (about a minute)
+  { name: 'send-notifications', everyMs: 30_000, run: () => deliverPending() },
 ]
