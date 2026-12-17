@@ -13,6 +13,13 @@ import { staffVendorScope } from './vendor.service'
 import { complexStaff, notify, userRecipient } from './notification.service'
 import * as msg from '../notifications/messages'
 
+/** Photo ids for lists: fetch each from GET /maintenance/{id}/photos/{photoId} */
+const photoSummary = {
+  where: { deletedAt: null },
+  select: { id: true, width: true, height: true },
+  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+} satisfies Prisma.MaintenanceRequest$photosArgs
+
 /** What the notices need: where, what, and who reported it */
 const noticeSelect = {
   id: true,
@@ -99,6 +106,7 @@ export const listMaintenanceRequestsOfStaff = async (
     include: {
       unit: { include: { complex: true } },
       vendor: { include: { user: { omit: { password: true } } } },
+      photos: photoSummary,
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -133,6 +141,7 @@ export const listMaintenanceRequestsOfUnit = async (
     include: {
       unit: { include: { complex: true } },
       vendor: { include: { user: { omit: { password: true } } } },
+      photos: photoSummary,
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -169,6 +178,7 @@ export const listMaintenanceRequestsOfComplex = async (
     include: {
       unit: { include: { complex: true } },
       vendor: { include: { user: { omit: { password: true } } } },
+      photos: photoSummary,
     },
     orderBy: {
       ...(order || { createdAt: 'desc' }),
@@ -205,6 +215,7 @@ const OPEN: MaintenanceStatus[] = [
 const withVendor = {
   unit: true,
   vendor: { include: { user: { omit: { password: true } } } },
+  photos: photoSummary,
 } satisfies Prisma.MaintenanceRequestInclude
 
 /** A landlord editing a request in one of their own complexes */
@@ -326,7 +337,7 @@ export async function listAssignedToVendor(
       select: {
         id: true,
         description: true,
-        photoUrl: true,
+        photos: photoSummary,
         status: true,
         vendorResponse: true,
         scheduledFor: true,

@@ -7,9 +7,13 @@ import {
   validateQuery,
 } from '../middlewares/validator.middleware'
 import { AssignVendorSchema } from '../schemas/vendor.schema'
+import { singleImage } from '../middlewares/upload.middleware'
+import * as photoController from '../controllers/maintenance-photo.controller'
 import { IdParamSchema, PaginationSchema } from '../schemas/extras.schema'
 import {
   CreateMaintenanceRequestSchema,
+  PhotoParamSchema,
+  PhotoQuerySchema,
   UpdateMaintenanceRequestSchema,
 } from '../schemas/maintenance.schema'
 
@@ -56,6 +60,30 @@ router.delete(
   expect(['Staff']),
   validateParams(IdParamSchema),
   maintenanceRequestsController.unassignVendor,
+)
+
+// Photos: the reporter, the complex's landlords and the assigned vendor
+router.post(
+  '/:id/photos',
+  validateParams(IdParamSchema),
+  singleImage,
+  photoController.addPhoto,
+)
+router.get(
+  '/:id/photos',
+  validateParams(IdParamSchema),
+  photoController.listPhotos,
+)
+router.get(
+  '/:id/photos/:photoId',
+  validateParams(PhotoParamSchema),
+  validateQuery(PhotoQuerySchema),
+  photoController.getPhoto,
+)
+router.delete(
+  '/:id/photos/:photoId',
+  validateParams(PhotoParamSchema),
+  photoController.removePhoto,
 )
 
 // Vendor-specific Routes

@@ -638,12 +638,27 @@ export const StaffSummary = z.object({
 
 // ---- maintenance ------------------------------------------------------------
 
+const PhotoRef = z.object({
+  id,
+  width: z.number().int(),
+  height: z.number().int(),
+})
+
 export const MaintenanceRequest = z.object({
   id,
   unitId: id,
   creatorId: id,
   description: z.string(),
-  photoUrl: z.string().nullable(),
+  photoUrl: z
+    .string()
+    .nullable()
+    .describe('Legacy link from before uploads; new photos are in `photos`'),
+  photos: z
+    .array(PhotoRef)
+    .optional()
+    .describe(
+      'Oldest first. Fetch each from GET /maintenance/{id}/photos/{photoId}',
+    ),
   status: z.nativeEnum(MaintenanceStatus).nullable(),
   vendorId: id.nullable(),
   vendorResponse: z.string().nullable(),
@@ -703,7 +718,7 @@ export const AddVendorResult = z.object({
 export const VendorJob = z.object({
   id,
   description: z.string(),
-  photoUrl: z.string().nullable(),
+  photos: z.array(PhotoRef),
   status: z.nativeEnum(MaintenanceStatus).nullable(),
   vendorResponse: z.string().nullable(),
   scheduledFor: date.nullable(),
@@ -727,6 +742,19 @@ export const VendorJob = z.object({
       }),
     )
     .describe("The complex's managers, to arrange access"),
+})
+
+export const MaintenancePhoto = z.object({
+  id,
+  width: z.number().int(),
+  height: z.number().int(),
+  sizeBytes: z.number().int(),
+  createdAt: date,
+  uploadedBy: z.object({
+    id,
+    name: z.string().nullable(),
+    role: z.enum(['Staff', 'Tenant', 'Vendor']).nullable(),
+  }),
 })
 
 /** Named components: these show up as models in Swagger UI. */
@@ -794,4 +822,5 @@ export const responseComponents = {
   VendorDetail,
   AddVendorResult,
   VendorJob,
+  MaintenancePhoto,
 }

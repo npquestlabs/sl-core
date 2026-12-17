@@ -69,6 +69,8 @@ import {
   CreateMaintenanceRequestSchema,
   UpdateMaintenanceRequestSchema,
   VendorResponseSchema,
+  PhotoParamSchema,
+  PhotoQuerySchema,
 } from '../schemas/maintenance.schema'
 
 const xClient = z.object({
@@ -1129,6 +1131,78 @@ const maintenancePaths: ZodOpenApiPathsObject = {
       errors: {
         404: 'Not found, or not in a complex I manage',
         409: 'The request is already completed or cancelled',
+      },
+    }),
+  },
+  '/maintenance/{id}/photos': {
+    post: op({
+      tag: 'Maintenance',
+      summary: 'Add a photo to a request',
+      description: [
+        'Send `multipart/form-data` with the photo in a field named `file`.',
+        '',
+        '- JPEG, PNG or WebP, at most 10 MB and 50 megapixels',
+        '- Re-encoded before it is stored: location and other metadata are removed, and it is resized to at most 1600 px',
+        '- At most 6 photos per request',
+        '- The reporter, the landlords managing the complex and the assigned vendor can add and see them',
+      ].join('\n'),
+      access: ['Staff', 'Tenant', 'Vendor'],
+      params: IdParamSchema,
+      bodyContent: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['file'],
+            properties: {
+              file: {
+                ...binary,
+                description: 'JPEG, PNG or WebP, at most 10 MB',
+              },
+            },
+          },
+        },
+      },
+      responses: { 201: ok('Added', S.MaintenancePhoto) },
+      errors: {
+        404: 'Not found, or not involved in this request',
+        409: 'The request was cancelled, or already has 6 photos',
+        413: 'Larger than 10 MB, or more than 50 megapixels',
+        415: 'Not a JPEG, PNG or WebP photo, or damaged',
+        502: 'File storage failed; safe to retry',
+      },
+    }),
+    get: op({
+      tag: 'Maintenance',
+      summary: "A request's photos, oldest first",
+      access: ['Staff', 'Tenant', 'Vendor'],
+      params: IdParamSchema,
+      responses: { 200: ok('Photos', z.array(S.MaintenancePhoto)) },
+      errors: { 404: 'Not found, or not involved in this request' },
+    }),
+  },
+  '/maintenance/{id}/photos/{photoId}': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'The photo itself (JPEG)',
+      description:
+        'Shown inline. `size=thumb` gives a 400 px preview for lists. Send the access token like any other call, and display the bytes (e.g. as a blob URL).',
+      access: ['Staff', 'Tenant', 'Vendor'],
+      params: PhotoParamSchema,
+      query: PhotoQuerySchema,
+      responses: { 200: fileResponse('The photo', ['image/jpeg']) },
+      errors: { 404: 'Not found, or not involved in this request' },
+    }),
+    delete: op({
+      tag: 'Maintenance',
+      summary: 'Remove a photo',
+      description:
+        'Whoever took it, or a landlord managing the complex. The image is erased, not just hidden.',
+      access: ['Staff', 'Tenant', 'Vendor'],
+      params: PhotoParamSchema,
+      responses: { 204: { description: 'Removed' } },
+      errors: {
+        403: 'Only whoever took it, or the landlord, can remove it',
+        404: 'Not found, or not involved in this request',
       },
     }),
   },

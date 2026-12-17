@@ -7,8 +7,13 @@ const parser = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
 }).single('file')
 
-/** Parses one multipart file field named `file`, sized and typed, onto req.file. */
-export function singleFile(req: Request, res: Response, next: NextFunction) {
+/** Parses one multipart file field named `file`, size-limited, onto req.file */
+function oneFile(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  check: (file: Express.Multer.File) => string | null,
+) {
   parser(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
       if (error.code === 'LIMIT_FILE_SIZE') {
@@ -25,13 +30,26 @@ export function singleFile(req: Request, res: Response, next: NextFunction) {
         .status(400)
         .json({ error: 'Attach the file as multipart form field "file"' })
     }
-    const detected = detectFileType(req.file.buffer)
-    if (!detected) {
-      return res
-        .status(415)
-        .json({ error: 'Only PDF, JPEG and PNG files are accepted' })
-    }
-    req.file.mimetype = detected.type // trust the bytes, not the client
+    const problem = check(req.file)
+    if (problem) return res.status(415).json({ error: problem })
     return next()
   })
+}
+
+/** A document: PDF, JPEG or PNG, recognised by its bytes */
+export function singleFile(req: Request, res: Response, next: NextFunction) {
+  oneFile(req, res, next, (file) => {
+    const detected = detectFileType(file.buffer)
+    if (!detected) return 'Only PDF, JPEG and PNG files are accepted'
+    file.mimetype = detected.type // trust the bytes, not the client
+    return null
+  })
+}
+
+/**
+ * A photo. Its type is decided by actually decoding it (see util/image), which
+ * is a stronger check than its first bytes, so nothing more is done here.
+ */
+export function singleImage(req: Request, res: Response, next: NextFunction) {
+  oneFile(req, res, next, () => null)
 }

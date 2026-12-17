@@ -5,7 +5,7 @@ export const CreateMaintenanceRequestSchema = z
     description: z
       .string({ required_error: 'Description is required' })
       .min(10, { message: 'Description must be at least 10 characters long' }),
-    photoUrl: z.string().url({ message: 'Invalid photo URL' }).optional(),
+    // Photos are uploaded to POST /maintenance/{id}/photos, not linked
     scheduledFor: z.coerce
       .date({ invalid_type_error: 'Invalid scheduled date format' })
       .optional(),
@@ -29,7 +29,7 @@ export const UpdateMaintenanceRequestSchema = z
       .string()
       .min(10, { message: 'Description must be at least 10 characters long' })
       .optional(),
-    photoUrl: z.string().url({ message: 'Invalid photo URL' }).optional(),
+    // Photos are uploaded to POST /maintenance/{id}/photos, not linked
     status: z
       .enum(['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELED'])
       .optional(),
@@ -135,3 +135,13 @@ export type UpdateMaintenanceRequestInput = z.infer<
 >
 export type VendorResponseInput = z.infer<typeof VendorResponseSchema>
 export type CompleteMaintenanceInput = z.infer<typeof CompleteMaintenanceSchema>
+
+export const PhotoParamSchema = z.object({
+  id: z.string().uuid('Invalid ID format'),
+  photoId: z.string().uuid('Invalid photo ID'),
+})
+
+export const PhotoQuerySchema = z.object({
+  /** "thumb": the 400px preview, for lists */
+  size: z.enum(['full', 'thumb']).default('full'),
+})

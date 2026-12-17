@@ -28,6 +28,7 @@ model User {
   leaseDocumentsUploaded LeaseDocument[]
   agreementSignatures    AgreementSignature[]
   notifications          Notification[]
+  maintenancePhotos      MaintenancePhoto[]
 
   staff  Staff?
   tenant Tenant?
@@ -366,9 +367,10 @@ model MaintenanceRequest {
   updatedAt      DateTime?          @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(6)
 
-  creator User    @relation(fields: [creatorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  unit    Unit    @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  vendor  Vendor? @relation(fields: [vendorId], references: [id], onUpdate: NoAction)
+  creator User               @relation(fields: [creatorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  unit    Unit               @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  vendor  Vendor?            @relation(fields: [vendorId], references: [id], onUpdate: NoAction)
+  photos  MaintenancePhoto[]
 
   @@index([creatorId], map: "maintenance_requests_idx_creator_id")
   @@index([unitId], map: "maintenance_requests_idx_unit_id")
@@ -678,4 +680,26 @@ model StaffVendor {
   @@id([staffId, vendorId])
   @@index([vendorId], map: "staff_vendors_idx_vendor_id")
   @@map("staff_vendors")
+}
+
+/// A photo on a maintenance request. Stored re-encoded, never as uploaded: the
+/// original's metadata (often the GPS position of the tenant's home) is dropped.
+model MaintenancePhoto {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  requestId    String    @map("request_id") @db.Uuid
+  uploadedById String    @map("uploaded_by_id") @db.Uuid
+  /// Private storage keys, never URLs: images are served per request, access-checked
+  storageKey   String    @unique @map("storage_key") @db.VarChar(255)
+  thumbKey     String    @unique @map("thumb_key") @db.VarChar(255)
+  width        Int
+  height       Int
+  sizeBytes    Int       @map("size_bytes")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  request    MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  uploadedBy User               @relation(fields: [uploadedById], references: [id])
+
+  @@index([requestId], map: "maintenance_photos_idx_request_id")
+  @@map("maintenance_photos")
 }
