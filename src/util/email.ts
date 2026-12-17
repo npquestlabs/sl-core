@@ -1,7 +1,7 @@
 import type { SendMailOptions } from 'nodemailer'
 import { AppError } from './error'
 import config from '../configs/environment'
-import emailConfig, { emailEnabled } from '../configs/email'
+import emailConfig, { emailEnabled, markEmail } from '../configs/email'
 import { logger } from '../configs/logger'
 import { LINK_TOKEN_MINUTES } from './token'
 
@@ -115,11 +115,13 @@ const sendEmail = async (mailOptions: SendMailOptions) => {
 
   try {
     const info = await emailConfig.transporter.sendMail(mailOptions)
+    markEmail(true)
 
     logger.info('Message sent: %s', info.messageId)
 
     return { success: true, messageId: info.messageId }
   } catch (error) {
+    markEmail(false, error)
     logger.error('Error sending email:', error)
     throw new AppError(`Failed to send email`, 500)
   }

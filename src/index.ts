@@ -8,9 +8,12 @@ import { JOBS } from './jobs/jobs'
 
 const jobs = new JobRunner(JOBS)
 
-Promise.all([connectPrisma(), connectEmail()])
+// Without the database nothing works: stop, so the platform restarts us.
+// Email is one feature: a bad password is logged loudly (and shown on
+// /api/v1/health) but must not take logins, rent and payments down with it.
+connectPrisma()
   .then(() => {
-    logger.info('Connected to the database and email service')
+    logger.info('Connected to the database')
     if (config.jobsEnabled) {
       jobs
         .start()
@@ -18,12 +21,10 @@ Promise.all([connectPrisma(), connectEmail()])
     }
   })
   .catch((error) => {
-    logger.error('Error during initialization:', error)
+    logger.error('Cannot reach the database, stopping:', error)
     process.exit(1)
   })
-  .finally(() => {
-    logger.info('Initialization complete')
-  })
+void connectEmail()
 
 const server = app.listen(port, () => {
   logger.info(`Server is running on ${config.port}`)

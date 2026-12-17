@@ -1438,6 +1438,29 @@ const healthPaths: ZodOpenApiPathsObject = {
       responses: { 200: ok('Up', S.MessageResponse) },
     }),
   },
+  '/health': {
+    get: op({
+      tag: 'Health',
+      summary: 'Health probe: database and email',
+      description:
+        'For the hosting platform and for operators. Needs no token, Origin or x-client. 503 only when the database is unreachable (restart or replace the instance). A failing email login is `degraded` but still 200: a restart would not fix a wrong password. Error details go to the logs, never here.',
+      access: 'public',
+      responses: {
+        200: ok(
+          'Up (ok or degraded)',
+          z.object({
+            status: z.enum(['ok', 'degraded']),
+            database: z.literal('up'),
+            email: z.enum(['ok', 'failing', 'unchecked', 'disabled']),
+          }),
+        ),
+        503: ok(
+          'Database unreachable',
+          z.object({ status: z.literal('down'), database: z.literal('down') }),
+        ),
+      },
+    }),
+  },
 }
 
 export const paths: ZodOpenApiPathsObject = {

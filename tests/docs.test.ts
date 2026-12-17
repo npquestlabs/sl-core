@@ -46,11 +46,24 @@ const documented = Object.entries(openApiDocument.paths ?? {}).flatMap(
 afterAll(() => prisma.$disconnect())
 
 describe('API docs', () => {
-  const served = appRoutes((routes as unknown as { stack: Layer[] }).stack)
+  // Routes on the API router, plus the few mounted on the app itself under
+  // /api/v1 (like /health, which sits before the origin check)
+  const appLevel = appRoutes(
+    (app as unknown as { _router: { stack: Layer[] } })._router.stack.filter(
+      (l) => l.route,
+    ),
+  )
+    .filter((r) => r.includes(' /api/v1/') && !r.endsWith('/docs.json'))
+    .map((r) => r.replace(' /api/v1/', ' /'))
+  const served = [
+    ...appRoutes((routes as unknown as { stack: Layer[] }).stack),
+    ...appLevel,
+  ]
 
   it('finds the routes (sanity check of the route walker)', () => {
     expect(served.length).toBeGreaterThan(50)
     expect(served).toContain('GET /leases/{leaseId}/balance')
+    expect(served).toContain('GET /health')
   })
 
   it('documents every route the app serves', () => {

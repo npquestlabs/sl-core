@@ -4,7 +4,8 @@
  * - ChromiumRenderer: headless Chrome in this process (Puppeteer). Development,
  *   tests, and any server that has Chrome and its system libraries.
  * - GotenbergRenderer: the same engine in a separate container, over HTTP.
- *   Production on Azure App Service, whose Node image can't run Chrome.
+ *   For hosts whose runtime can't run Chrome, or to keep Chrome's memory out
+ *   of the API process.
  *
  * The HTML is ours, but it carries text other people typed. So the browser is
  * treated as hostile ground: JavaScript off, every network request refused

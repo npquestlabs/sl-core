@@ -250,7 +250,7 @@ describe('Paystack webhook', () => {
       const next = jest.fn()
       const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
       bouncer(
-        { path, get: () => undefined, headers: {} } as unknown as Request,
+        { path, method: 'POST', get: () => undefined, headers: {} } as unknown as Request,
         res as unknown as Response,
         next,
       )

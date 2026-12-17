@@ -16,6 +16,7 @@ import routes from '../routes'
 import envConfig from './environment'
 import { bouncer } from '../middlewares'
 import { requestContext } from './request-context'
+import { health } from '../controllers/health.controller'
 import swaggerUi from 'swagger-ui-express'
 import { openApiDocument } from '../docs/openapi'
 
@@ -46,14 +47,19 @@ app.use(
   }),
 )
 
+// Before the bouncer: the host's health check sends no Origin or x-client
+app.get('/api/v1/health', health)
+
 // Bounce non-allowed requests
 if (envConfig.isProduction) app.use(bouncer)
 
 // Rate limiting middleware
-// Azure App Service sits one proxy in front of us: trust exactly that hop so
-// req.ip is the client's address, not the proxy's (otherwise every user would
-// share one rate-limit bucket). Never trust more hops than exist: clients can
-// forge X-Forwarded-For.
+// Render's load balancer sits one proxy in front of us: trust exactly that hop
+// so req.ip is the client's address, not the proxy's (otherwise every user
+// would share one rate-limit bucket). Never trust more hops than exist: Render
+// appends to X-Forwarded-For rather than replacing it, so anything further left
+// was written by the client and can be forged. Check after deploying: the IP
+// GET /auth/activity shows for your login should be your own.
 if (envConfig.isProduction) app.set('trust proxy', 1)
 
 // IP, browser and user of the current request, for the audit log
