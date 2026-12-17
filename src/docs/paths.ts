@@ -24,10 +24,11 @@ import {
   UpdateUserSchema,
 } from '../schemas/user.schema'
 import {
+  ChangePasswordSchema,
   EmailSchema,
   IdParamSchema,
   PaginationSchema,
-  PasswordSchema,
+  RefreshTokenSchema,
   TokenSchema,
 } from '../schemas/extras.schema'
 import {
@@ -92,9 +93,13 @@ const authPaths: ZodOpenApiPathsObject = {
         '`email` must equal `user.email`. The code expires in 10 minutes and allows 5 wrong guesses. A new code can be requested once a minute.',
       access: 'public',
       body: RegisterStageOneSchema,
-      responses: { 200: ok('Code sent', S.CodeSent) },
+      responses: {
+        200: ok(
+          'Same answer whether or not the email has an account (an existing owner is emailed instead of sent a code)',
+          S.CodeSent,
+        ),
+      },
       errors: {
-        409: 'An account with this email already exists',
         429: 'A code was sent less than a minute ago, or too many requests from this IP',
       },
     }),
@@ -125,6 +130,8 @@ const authPaths: ZodOpenApiPathsObject = {
   '/auth/login': {
     post: auth({
       summary: 'Log in with email and password',
+      description:
+        'Starts a session: `tokens.access` (15 min) and `tokens.refresh` (rotating, see POST /auth/refresh).',
       access: 'public',
       body: LoginSchema,
       responses: { 200: ok('Logged in', S.AuthSuccess) },
@@ -135,22 +142,28 @@ const authPaths: ZodOpenApiPathsObject = {
     post: auth({
       summary: 'Email a password-reset link',
       description:
-        'The link carries an email token. The app exchanges it at `POST /auth/verifications/use` for an access token, then calls `POST /auth/reset-password`.',
+        "The link opens the app for the user's role (configured URL; the request's Origin is ignored) and carries a token that works once, for 15 minutes. The app exchanges it at `POST /auth/verifications/use`, then calls `POST /auth/reset-password` within those 15 minutes, without the old password. Send `x-client` to pick the app if the user has several roles.",
       access: 'public',
       body: EmailSchema,
-      responses: { 200: ok('Reset link sent', S.EmailLinkSent) },
-      errors: { 404: 'No account with this email' },
+      responses: {
+        200: ok(
+          'Same answer whether or not the email has an account',
+          S.EmailLinkSent,
+        ),
+      },
     }),
   },
   '/auth/verifications/new': {
     post: auth({
       summary: 'Email a one-click login link',
+      description: 'The link works once, for 15 minutes.',
       access: 'public',
       body: EmailSchema,
-      responses: { 200: ok('Link sent', S.EmailLinkSent) },
-      errors: {
-        404: 'No account with this email',
-        403: 'The account has no profile; contact support',
+      responses: {
+        200: ok(
+          'Same answer whether or not the email has an account',
+          S.EmailLinkSent,
+        ),
       },
     }),
   },
@@ -158,19 +171,89 @@ const authPaths: ZodOpenApiPathsObject = {
     post: auth({
       summary: 'Log in with an emailed link token',
       description:
-        'Used by both the login link and the password-reset link. Only email tokens are accepted, not access tokens.',
+        'Used by both the login link and the password-reset link. Only email tokens are accepted, not access tokens. Each link works once.',
       access: 'public',
       body: TokenSchema,
       responses: { 200: ok('Logged in', S.AuthSuccess) },
-      errors: { 400: 'Token invalid, expired or of the wrong kind' },
+      errors: {
+        400: 'Token invalid, expired, already used, or of the wrong kind',
+      },
     }),
   },
   '/auth/reset-password': {
     post: auth({
       summary: 'Set a new password',
+      description:
+        '`currentPassword` is required, except within 15 minutes of signing in from a reset link, or if the account has no password yet (Google sign-up). Every other session is signed out, and the owner is emailed.',
       access: 'any',
-      body: PasswordSchema,
+      body: ChangePasswordSchema,
       responses: { 200: ok('Password updated', S.MessageResponse) },
+      errors: { 400: 'Current password missing or wrong, or same as before' },
+    }),
+  },
+  '/auth/refresh': {
+    post: op({
+      tag: 'Auth',
+      summary: 'Swap a refresh token for a new token pair',
+      description:
+        "Call before `access` expires (`expiresIn`). The refresh token is single use: store the new one. Sending a used one again (after a 30-second grace for tabs racing) ends the session, because it means a copy exists elsewhere. The new access token carries the user's current roles and names. Sessions end after 14 days unused, or 30 days in all.",
+      access: 'public',
+      body: RefreshTokenSchema,
+      responses: { 200: ok('New tokens', z.object({ tokens: S.Tokens })) },
+      errors: {
+        401: 'Refresh token unknown, used, expired, or its session ended: sign in again',
+      },
+    }),
+  },
+  '/auth/logout': {
+    post: op({
+      tag: 'Auth',
+      summary: 'Sign out this device',
+      description:
+        'Ends the session the refresh token belongs to. Works with an expired access token. Always 204, even for an unknown token. The access token stays valid until it expires (at most 15 minutes): drop it.',
+      access: 'public',
+      body: RefreshTokenSchema,
+      responses: { 204: { description: 'Signed out' } },
+    }),
+  },
+  '/auth/logout-all': {
+    post: op({
+      tag: 'Auth',
+      summary: 'Sign out every device, this one included',
+      access: 'any',
+      responses: {
+        200: ok('Sessions ended', z.object({ ended: z.number().int() })),
+      },
+    }),
+  },
+  '/auth/sessions': {
+    get: op({
+      tag: 'Auth',
+      summary: 'Devices signed in to your account',
+      access: 'any',
+      responses: {
+        200: ok('Active sessions, most recent first', z.array(S.Session)),
+      },
+    }),
+  },
+  '/auth/sessions/{id}': {
+    delete: op({
+      tag: 'Auth',
+      summary: 'Sign out one of your devices',
+      access: 'any',
+      params: IdParamSchema,
+      responses: { 204: { description: 'Signed out' } },
+      errors: { 404: 'No such session of yours' },
+    }),
+  },
+  '/auth/activity': {
+    get: op({
+      tag: 'Auth',
+      summary: 'Recent security events on your account',
+      description:
+        'Sign-ins, failed sign-ins, sign-outs, password changes: newest first, the last 50. For a "was this me?" screen.',
+      access: 'any',
+      responses: { 200: ok('Events', z.array(S.ActivityEvent)) },
     }),
   },
   '/auth/google': {

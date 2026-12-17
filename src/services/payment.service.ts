@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { audit } from './audit.service'
 import { prisma } from '../configs/prisma'
 import { AppError } from '../util/error'
 import { logger } from '../configs/logger'
@@ -104,6 +105,18 @@ export async function recordPayment(
       })
       // In the same transaction: a recorded payment always tells the tenant
       await notifyPaymentReceived(tx, created.id)
+      await audit(
+        'payment.recorded',
+        {
+          target: { type: 'payment', id: created.id },
+          meta: {
+            leaseId: created.leaseId,
+            amount: created.amount.toFixed(2),
+            method: created.method,
+          },
+        },
+        tx,
+      )
       return created
     })
     return { payment, created: true }

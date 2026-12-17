@@ -251,7 +251,7 @@ export async function acceptInvite({ token, password }: AcceptInviteInput) {
     throw error
   }
 
-  return authService.loginWithEmail(user?.email ?? email, 'tenant')
+  return authService.loginWithEmail(user?.email ?? email, 'tenant', 'invite')
 }
 
 /**

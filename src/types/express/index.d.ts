@@ -1,9 +1,9 @@
-import { LocalUser } from '..'
+import { AuthUser } from '..'
 
 declare global {
   namespace Express {
     interface Request {
-      user?: LocalUser
+      user?: AuthUser
       rawBody?: Buffer
     }
   }

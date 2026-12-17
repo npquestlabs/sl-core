@@ -225,15 +225,18 @@ describe('Auth Routes', () => {
       expect(stageTwoRes.body.error).toContain('Invalid or expired')
     })
 
-    it('should fail stage-one if the email is already in use', async () => {
+    it("answers an existing email exactly like a new one, but sends no code", async () => {
       // Use the foundational user's email, which is guaranteed to exist
       const registrationData = generateUserRegistrationData('vendor')
       registrationData.email = foundationalUser.email
 
-      await request(app)
+      const res = await request(app)
         .post('/api/v1/auth/register/stage-one')
         .send({ email: registrationData.email, user: registrationData })
-        .expect(409) // 409 Conflict
+        .expect(200)
+      expect(res.body.message).toBe('Verification code sent to email.')
+      // (outside production a new email also gets `otp`; no code exists here)
+      expect(res.body.otp).toBeUndefined()
     })
   })
 

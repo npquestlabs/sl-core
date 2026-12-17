@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
 import { verifyToken } from '../util/token'
 import { logger } from '../configs/logger'
-import { LocalUser } from '../types'
+import { AuthUser, LocalUser } from '../types'
+import { currentRequest } from '../configs/request-context'
 
 export function authenticate(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization
@@ -13,7 +14,8 @@ export function authenticate(req: Request, res: Response, next: NextFunction) {
   const token = authHeader.split(' ')[1]
 
   try {
-    req.user = verifyToken<LocalUser>(token, 'access')
+    req.user = verifyToken<AuthUser>(token, 'access')
+    currentRequest().userId = req.user.id
     next()
   } catch (err) {
     logger.error(err)

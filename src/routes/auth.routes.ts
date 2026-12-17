@@ -4,6 +4,7 @@ import { authenticate, me } from '../middlewares/auth.middleware'
 import {
   transformTokenBody,
   validateBody,
+  validateParams,
 } from '../middlewares/validator.middleware'
 import * as authController from '../controllers/auth.controller'
 import * as tenantController from '../controllers/tenant.controller'
@@ -16,9 +17,11 @@ import {
   RegisterStageTwoSchema,
 } from '../schemas/user.schema'
 import {
+  ChangePasswordSchema,
   EmailSchema,
+  IdParamSchema,
+  RefreshTokenSchema,
   TokenSchema,
-  PasswordSchema,
 } from '../schemas/extras.schema'
 
 const router = express.Router()
@@ -62,10 +65,10 @@ router.post(
   authController.forgotPassword,
 )
 
+// The link's token is checked and burned in the controller (single use)
 router.post(
   '/verifications/use',
   validateBody(TokenSchema),
-  transformTokenBody(EmailSchema, 'email'),
   authController.loginWithEmail,
 )
 
@@ -78,9 +81,28 @@ router.post(
 router.post(
   '/reset-password',
   authenticate,
-  validateBody(PasswordSchema),
+  validateBody(ChangePasswordSchema),
   authController.updatePassword,
 )
+
+// ---- Sessions ----
+// Not behind authLimiter: every open app refreshes every 15 minutes, and a
+// refresh token (256 random bits) can't be guessed anyway
+router.post(
+  '/refresh',
+  validateBody(RefreshTokenSchema),
+  authController.refresh,
+)
+router.post('/logout', validateBody(RefreshTokenSchema), authController.logout)
+router.post('/logout-all', authenticate, authController.logoutAll)
+router.get('/sessions', authenticate, authController.listSessions)
+router.delete(
+  '/sessions/:id',
+  authenticate,
+  validateParams(IdParamSchema),
+  authController.revokeSession,
+)
+router.get('/activity', authenticate, authController.activity)
 
 router.post('/google', validateBody(TokenSchema), authController.googleAuth)
 

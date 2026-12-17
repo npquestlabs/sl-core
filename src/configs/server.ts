@@ -15,6 +15,7 @@ import errorHandler from '../middlewares/error.middleware'
 import routes from '../routes'
 import envConfig from './environment'
 import { bouncer } from '../middlewares'
+import { requestContext } from './request-context'
 import swaggerUi from 'swagger-ui-express'
 import { openApiDocument } from '../docs/openapi'
 
@@ -54,6 +55,9 @@ if (envConfig.isProduction) app.use(bouncer)
 // share one rate-limit bucket). Never trust more hops than exist: clients can
 // forge X-Forwarded-For.
 if (envConfig.isProduction) app.set('trust proxy', 1)
+
+// IP, browser and user of the current request, for the audit log
+app.use(requestContext)
 
 app.use(limiterConfig)
 

@@ -120,6 +120,30 @@ export async function purgeExpiredOtps({ now }: { now: Date }) {
   return { deleted: count }
 }
 
+/**
+ * Ended sessions and spent tokens. A used refresh token is kept until it would
+ * have expired anyway: that is what lets a replayed copy be recognised (and
+ * the session ended) rather than just looking unknown.
+ */
+export async function purgeExpiredSessions({ now }: { now: Date }) {
+  const weekAgo = new Date(now.getTime() - 7 * DAY)
+  const [tokens, links, sessions] = await prisma.$transaction([
+    prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } }),
+    prisma.usedLinkToken.deleteMany({ where: { expiresAt: { lt: now } } }),
+    // The audit log keeps the history; the rows themselves can go
+    prisma.session.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: weekAgo } }],
+      },
+    }),
+  ])
+  return {
+    refreshTokens: tokens.count,
+    linkTokens: links.count,
+    sessions: sessions.count,
+  }
+}
+
 export const JOBS: Job[] = [
   { name: 'expire-leases', everyMs: 15 * MINUTE, run: expireLeases },
   {
@@ -128,6 +152,7 @@ export const JOBS: Job[] = [
     run: settleStaleCheckouts,
   },
   { name: 'purge-expired-otps', everyMs: DAY, run: purgeExpiredOtps },
+  { name: 'purge-expired-sessions', everyMs: DAY, run: purgeExpiredSessions },
   { name: 'queue-calendar-notices', everyMs: HOUR, run: queueCalendarNotices },
   // Due again before the next tick, so it runs every tick (about a minute)
   { name: 'send-notifications', everyMs: 30_000, run: () => deliverPending() },

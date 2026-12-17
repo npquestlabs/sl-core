@@ -105,11 +105,51 @@ export const User = z
   })
   .describe('A login. Exactly one of staff / tenant / vendor is set')
 
+export const Tokens = z
+  .object({
+    access: z
+      .string()
+      .describe(
+        'JWT, valid 15 minutes. Send as `Authorization: Bearer <token>`',
+      ),
+    refresh: z
+      .string()
+      .describe(
+        'Exchange at POST /auth/refresh for a new pair before `access` expires. Single use: every refresh returns a new one. Keep it out of URLs and logs.',
+      ),
+    expiresIn: z.number().int().describe('Seconds until `access` expires'),
+  })
+  .describe('A signed-in session')
+
 export const AuthSuccess = z.object({
   user: User,
-  tokens: z.object({
-    access: z.string().describe('JWT. Send as `Authorization: Bearer <token>`'),
-  }),
+  tokens: Tokens,
+})
+
+export const Session = z.object({
+  id,
+  method: z
+    .string()
+    .describe(
+      'How it was signed in: password, email_link, google, invite, signup',
+    ),
+  createdAt: date,
+  lastUsedAt: date.describe('Last refresh'),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  current: z.boolean().describe('The session making this request'),
+})
+
+export const ActivityEvent = z.object({
+  id,
+  createdAt: date,
+  action: z
+    .string()
+    .describe(
+      'auth.login, auth.login_failed, auth.logout, auth.logout_all, auth.session_revoked, auth.refresh_reuse, auth.password_changed, auth.password_reset_requested, auth.signup',
+    ),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
 })
 
 export const CodeSent = z.object({

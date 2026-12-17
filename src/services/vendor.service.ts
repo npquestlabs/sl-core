@@ -308,7 +308,7 @@ export async function acceptInvite({ token, password }: AcceptInviteInput) {
     }
     throw error
   }
-  return authService.loginWithEmail(user?.email ?? email, 'vendor')
+  return authService.loginWithEmail(user?.email ?? email, 'vendor', 'invite')
 }
 
 /** The vendor's own details: only they change these, not any one landlord */

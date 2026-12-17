@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto'
+import { audit } from './audit.service'
 import path from 'path'
 import { prisma } from '../configs/prisma'
 import { logger } from '../configs/logger'
@@ -189,8 +190,15 @@ export async function removeLeaseDocument(
   if (!managesLease && doc.uploadedById !== user.id) {
     throw new AppError('Only the uploader or the landlord can remove this', 403)
   }
-  await prisma.leaseDocument.update({
-    where: { id: doc.id },
-    data: { deletedAt: new Date() },
+  await prisma.$transaction(async (tx) => {
+    await tx.leaseDocument.update({
+      where: { id: doc.id },
+      data: { deletedAt: new Date() },
+    })
+    await audit(
+      'lease_document.deleted',
+      { target: { type: 'lease_document', id: doc.id }, meta: { leaseId } },
+      tx,
+    )
   })
 }

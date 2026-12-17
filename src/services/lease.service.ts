@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { audit } from './audit.service'
 import { prisma } from '../configs/prisma'
 import { AppError } from '../util/error'
 import {
@@ -454,12 +455,20 @@ export const terminateLease = async (leaseId: string, staffId: string) => {
     )
   }
 
-  const terminatedLease = await prisma.lease.update({
-    where: { id: leaseId },
-    data: {
-      status: 'TERMINATED',
-      terminatedAt: new Date(),
-    },
+  const terminatedLease = await prisma.$transaction(async (tx) => {
+    const lease = await tx.lease.update({
+      where: { id: leaseId },
+      data: {
+        status: 'TERMINATED',
+        terminatedAt: new Date(),
+      },
+    })
+    await audit(
+      'lease.terminated',
+      { target: { type: 'lease', id: leaseId } },
+      tx,
+    )
+    return lease
   })
 
   return terminatedLease

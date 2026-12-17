@@ -15,6 +15,7 @@ const variables = envSchema.parse({
   paystackSecretKey: process.env.PAYSTACK_SECRET_KEY || undefined,
   paystackFeePercent: process.env.PAYSTACK_FEE_PERCENT || undefined,
   paymentCallbackUrl: process.env.PAYMENT_CALLBACK_URL || undefined,
+  staffAppUrl: process.env.STAFF_APP_URL || undefined,
   tenantAppUrl: process.env.TENANT_APP_URL || undefined,
   vendorAppUrl: process.env.VENDOR_APP_URL || undefined,
   publicApiUrl: process.env.PUBLIC_API_URL || undefined,

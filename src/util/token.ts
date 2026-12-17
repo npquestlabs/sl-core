@@ -1,4 +1,7 @@
 import jwt from 'jsonwebtoken'
+import { randomUUID } from 'crypto'
+import { prisma } from '../configs/prisma'
+import { Prisma } from '../../generated/prisma'
 import config from '../configs/environment'
 import { AppError } from './error'
 
@@ -38,4 +41,45 @@ export function verifyToken<T>(token: string, purpose: TokenPurpose): T {
 
   // A validator middleware must be used to check the shape of the payload
   return decoded as T
+}
+
+// ---- Emailed links (sign-in, password reset) ----------------------------------
+
+export const LINK_TOKEN_MINUTES = 15
+
+/** A sign-in link for this email. It works once (see `useLinkToken`). */
+export const generateLinkToken = (email: string) =>
+  generateToken(
+    'email',
+    { email, jti: randomUUID() },
+    { expiresIn: LINK_TOKEN_MINUTES * 60 },
+  )
+
+/**
+ * Checks an emailed link and burns it: a link sitting in an inbox, a forwarded
+ * email or browser history must not log anyone in a second time.
+ */
+export async function useLinkToken(token: string): Promise<string> {
+  const { email, jti, exp } = verifyToken<{
+    email?: unknown
+    jti?: unknown
+    exp?: number
+  }>(token, 'email')
+  if (typeof email !== 'string' || typeof jti !== 'string' || !exp) {
+    throw new AppError('Invalid or expired token', 400)
+  }
+  try {
+    await prisma.usedLinkToken.create({
+      data: { jti, expiresAt: new Date(exp * 1000) },
+    })
+  } catch (e) {
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === 'P2002'
+    ) {
+      throw new AppError('This link has already been used', 400)
+    }
+    throw e
+  }
+  return email
 }

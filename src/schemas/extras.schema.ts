@@ -41,6 +41,15 @@ export const PasswordSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters long'),
 })
 
+export const ChangePasswordSchema = PasswordSchema.extend({
+  /** Required, unless signed in from a reset link just now (or no password yet) */
+  currentPassword: z.string().max(200).optional(),
+})
+
+export const RefreshTokenSchema = z.object({
+  refreshToken: z.string().min(1, 'Refresh token is required').max(200),
+})
+
 export const AuthTokensSchema = z.object({
   access: z.string(),
 })

@@ -29,6 +29,7 @@ model User {
   agreementSignatures    AgreementSignature[]
   notifications          Notification[]
   maintenancePhotos      MaintenancePhoto[]
+  sessions               Session[]
 
   staff  Staff?
   tenant Tenant?
@@ -702,4 +703,84 @@ model MaintenancePhoto {
 
   @@index([requestId], map: "maintenance_photos_idx_request_id")
   @@map("maintenance_photos")
+}
+
+// ---- Sessions ----------------------------------------------------------------
+
+enum SessionEndReason {
+  LOGOUT
+  LOGOUT_ALL
+  REVOKED
+  PASSWORD_CHANGED
+  REUSE_DETECTED
+}
+
+/// One signed-in device. Access tokens (15 min) carry its id; the refresh token
+/// that renews them rotates on every use.
+model Session {
+  id         String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId     String            @map("user_id") @db.Uuid
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// How the user proved who they are: password, email_link, google, invite, signup
+  method     String            @db.VarChar(20)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt DateTime          @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  /// Hard limit: after this the user signs in again, however active they are
+  expiresAt  DateTime          @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  endReason  SessionEndReason? @map("end_reason")
+  userAgent  String?           @map("user_agent") @db.VarChar(255)
+  ip         String?           @db.VarChar(64)
+
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Every refresh token a session has had. Only the SHA-256 is stored. A token
+/// used twice means a copy exists somewhere else: the session is ended.
+model RefreshToken {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  session   Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+/// Emailed sign-in / password-reset links work once: their id is recorded here
+/// when used, and kept until the link would have expired anyway.
+model UsedLinkToken {
+  jti       String   @id @db.Uuid
+  usedAt    DateTime @default(now()) @map("used_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("used_link_tokens")
+}
+
+// ---- Audit log ---------------------------------------------------------------
+
+/// Who did what, from where. Append-only: a trigger refuses UPDATE. No foreign
+/// keys, so the record outlives the user and the thing it describes.
+model AuditLog {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(64)
+  targetType String?  @map("target_type") @db.VarChar(32)
+  targetId   String?  @map("target_id") @db.VarChar(64)
+  ip         String?  @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(255)
+  meta       Json?
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@index([action, createdAt])
+  @@map("audit_logs")
 }
