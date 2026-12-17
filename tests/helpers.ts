@@ -61,7 +61,13 @@ export async function cleanupByPrefix(prefix: string) {
       OR: [{ userId: { in: userIds } }, { email: { startsWith: prefix } }],
     },
   })
-  await prisma.vendor.deleteMany({ where: { userId: { in: userIds } } })
+  await prisma.vendor.deleteMany({
+    where: {
+      OR: [{ userId: { in: userIds } }, { email: { startsWith: prefix } }],
+    },
+  })
+  // Email-only notices (people without accounts); the rest go with their user
+  await prisma.notification.deleteMany({ where: { email: { startsWith: prefix } } })
   await prisma.user.deleteMany({ where: { id: { in: userIds } } })
   await prisma.otp.deleteMany({ where: { email: { startsWith: prefix, mode: 'insensitive' } } })
 }

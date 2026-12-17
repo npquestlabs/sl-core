@@ -11,6 +11,12 @@ import { binary, fileResponse, op, ok, pathParams } from './op'
 import * as S from './schemas'
 import { NotificationsQuerySchema } from '../schemas/notification.schema'
 import {
+  AddVendorSchema,
+  AssignVendorSchema,
+  ListVendorsQuerySchema,
+  UpdateMyVendorProfileSchema,
+} from '../schemas/vendor.schema'
+import {
   LoginSchema,
   RegisterStageOneSchema,
   RegisterStageTwoSchema,
@@ -202,6 +208,20 @@ const authPaths: ZodOpenApiPathsObject = {
       summary: 'Accept a landlord’s invite and set a password',
       description:
         'The token comes from the invite email link (valid 7 days). If the tenant already has an account with that email, the profile is linked to it.',
+      access: 'public',
+      body: AcceptInviteSchema,
+      responses: { 200: ok('Account ready and logged in', S.AuthSuccess) },
+      errors: {
+        400: 'Invalid or expired invite token',
+        409: 'The invite was already accepted',
+      },
+    }),
+  },
+  '/auth/vendor-invites/accept': {
+    post: auth({
+      summary: 'Accept a landlord’s vendor invite and set a password',
+      description:
+        'The token comes from the invite email link (valid 7 days). If the vendor already has a login with that email, the profile is linked to it.',
       access: 'public',
       body: AcceptInviteSchema,
       responses: { 200: ok('Account ready and logged in', S.AuthSuccess) },
@@ -1061,37 +1081,157 @@ const maintenancePaths: ZodOpenApiPathsObject = {
       errors: { 404: 'Complex not found, or not one I manage' },
     }),
   },
+  '/maintenance/assigned': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'My jobs (vendor)',
+      description:
+        "Requests assigned to me, newest first, with the address and the complex's managers to call. No tenant details.",
+      access: ['Vendor'],
+      query: PaginationSchema,
+      responses: { 200: ok('Page of jobs', S.paged(S.VendorJob)) },
+    }),
+  },
   '/maintenance/{id}': {
     put: op({
       tag: 'Maintenance',
-      summary: 'Update a request (assign vendor, schedule, status)',
+      summary: 'Update a request (description, status, schedule)',
+      description:
+        'Only requests in complexes I manage. To give it to a vendor use `POST /maintenance/{id}/assign`.',
       access: ['Staff'],
       params: IdParamSchema,
       body: UpdateMaintenanceRequestSchema,
       responses: { 200: ok('Updated', S.MaintenanceRequest) },
-      errors: { 404: 'Not found, or no access' },
+      errors: { 404: 'Not found, or not in a complex I manage' },
+    }),
+  },
+  '/maintenance/{id}/assign': {
+    post: op({
+      tag: 'Maintenance',
+      summary: 'Assign a vendor from my list',
+      description:
+        "The vendor is emailed. Reassigning starts over: the previous vendor's response, date and estimate are cleared. Assigning the same vendor again changes nothing.",
+      access: ['Staff'],
+      params: IdParamSchema,
+      body: AssignVendorSchema,
+      responses: { 200: ok('Assigned', S.MaintenanceRequest) },
+      errors: {
+        404: 'Request not found or not in a complex I manage; or the vendor is not in my list',
+        409: 'The request is already completed or cancelled',
+      },
+    }),
+    delete: op({
+      tag: 'Maintenance',
+      summary: 'Take the request back from its vendor',
+      access: ['Staff'],
+      params: IdParamSchema,
+      responses: { 200: ok('Unassigned', S.MaintenanceRequest) },
+      errors: {
+        404: 'Not found, or not in a complex I manage',
+        409: 'The request is already completed or cancelled',
+      },
     }),
   },
   '/maintenance/{id}/vendor-response': {
     post: op({
       tag: 'Maintenance',
-      summary: 'Vendor responds to an assigned request',
+      summary: 'Vendor schedules a job, with an estimate',
+      description:
+        'For a new (PENDING) or already scheduled job: sending it again reschedules. The person who reported it is told.',
       access: ['Vendor'],
       params: IdParamSchema,
       body: VendorResponseSchema,
-      responses: { 200: ok('Updated', S.MaintenanceRequest) },
-      errors: { 404: 'Not found, or not assigned to me' },
+      responses: { 200: ok('Scheduled', S.MaintenanceRequest) },
+      errors: {
+        404: 'Not found, or not assigned to me',
+        409: 'In progress, done or cancelled: can no longer be scheduled',
+      },
     }),
   },
   '/maintenance/{id}/complete': {
     post: op({
       tag: 'Maintenance',
-      summary: 'Vendor marks a request done',
+      summary: 'Vendor marks a job done',
       access: ['Vendor'],
       params: IdParamSchema,
       body: CompleteMaintenanceSchema,
       responses: { 200: ok('Completed', S.MaintenanceRequest) },
-      errors: { 404: 'Not found, or not assigned to me' },
+      errors: {
+        404: 'Not found, or not assigned to me',
+        409: 'Not scheduled yet, or already done or cancelled',
+      },
+    }),
+  },
+}
+
+const vendorId = IdParamSchema
+
+const vendorPaths: ZodOpenApiPathsObject = {
+  '/vendors': {
+    post: op({
+      tag: 'Vendors',
+      summary: 'Add a vendor to my list',
+      description:
+        'One vendor per email address, shared by every landlord who uses them: if the email is known, that vendor is added to my list as they are (their details are theirs to change). A new vendor with an email gets an invite to set a password.',
+      access: ['Staff'],
+      body: AddVendorSchema,
+      responses: {
+        201: ok('New vendor created and added', S.AddVendorResult),
+        200: ok('Existing vendor added', S.AddVendorResult),
+      },
+    }),
+    get: op({
+      tag: 'Vendors',
+      summary: 'My vendors',
+      description: '`filter` matches name, specialty, email or phone.',
+      access: ['Staff'],
+      query: ListVendorsQuerySchema,
+      responses: { 200: ok('Page of vendors', S.paged(S.VendorView)) },
+    }),
+  },
+  '/vendors/me': {
+    patch: op({
+      tag: 'Vendors',
+      summary: 'Update my vendor profile',
+      access: ['Vendor'],
+      body: UpdateMyVendorProfileSchema,
+      responses: { 200: ok('Updated', S.VendorView) },
+    }),
+  },
+  '/vendors/{id}': {
+    get: op({
+      tag: 'Vendors',
+      summary: 'A vendor, with the work they did in my complexes',
+      access: ['Staff'],
+      params: vendorId,
+      responses: { 200: ok('Vendor', S.VendorDetail) },
+      errors: { 404: 'Not in my list' },
+    }),
+    delete: op({
+      tag: 'Vendors',
+      summary: 'Remove a vendor from my list',
+      description: 'Their record and past work stay.',
+      access: ['Staff'],
+      params: vendorId,
+      responses: { 200: ok('Removed', S.MessageResponse) },
+      errors: {
+        404: 'Not in my list',
+        409: 'They still have unfinished jobs in my complexes',
+      },
+    }),
+  },
+  '/vendors/{id}/invite': {
+    post: op({
+      tag: 'Vendors',
+      summary: 'Send the invite email again',
+      access: ['Staff'],
+      params: vendorId,
+      responses: { 200: ok('Sent', S.InviteSent) },
+      errors: {
+        400: 'They have no email address',
+        404: 'Not in my list',
+        409: 'They already have an account',
+      },
     }),
   },
 }
@@ -1155,4 +1295,5 @@ export const paths: ZodOpenApiPathsObject = {
   ...paymentPaths,
   ...maintenancePaths,
   ...notificationPaths,
+  ...vendorPaths,
 }

@@ -162,3 +162,18 @@ export const maintenanceCompleted = (r: RequestRef): Message => ({
     'If the problem is not fixed, report it again in the app.',
   ],
 })
+
+export const maintenanceAssigned = (
+  r: RequestRef,
+  assignedAt: Date,
+): Message => ({
+  kind: NotificationKind.MAINTENANCE_ASSIGNED,
+  // Each assignment is news, including being given the same job again later
+  key: `maintenance-assigned:${r.id}:${assignedAt.toISOString()}`,
+  title: `New job at ${unitName(r)}`,
+  paragraphs: [
+    `You have been asked to handle a problem at ${unitName(r)}:`,
+    `"${gist(r.description)}"`,
+    'Open Smart Landlord to schedule a visit and give a cost estimate.',
+  ],
+})

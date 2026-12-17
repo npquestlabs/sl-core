@@ -12,6 +12,7 @@ export type TokenPurpose =
   | 'email'
   | 'oauth_completion'
   | 'tenant_invite'
+  | 'vendor_invite'
 
 type TokenClaims = { purpose: TokenPurpose }
 

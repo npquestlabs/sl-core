@@ -197,6 +197,7 @@ model Staff {
   leases        Lease[]
   assignments   ComplexAssignment[]
   tenants       StaffTenant[]
+  vendors       StaffVendor[]
   payoutAccount PayoutAccount?
 
   @@map("staffs")
@@ -238,8 +239,9 @@ model Vendor {
   lastName   String  @map("last_name") @db.VarChar(255)
   middleName String? @map("middle_name") @db.VarChar(255)
   phone      String? @db.VarChar(50)
-  email      String? @db.VarChar(50)
+  email      String? @db.VarChar(255)
 
+  /// What they do, in their words: "Plumbing", "Electrical, generators"
   specialty String?   @db.VarChar(255)
   rating    Float?    @default(0.0)
   createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -250,7 +252,9 @@ model Vendor {
 
   user                User?                @relation(fields: [userId], references: [id])
   maintenanceRequests MaintenanceRequest[]
+  landlords           StaffVendor[]
 
+  @@index([email], map: "vendors_idx_email")
   @@map("vendors")
 }
 
@@ -613,6 +617,7 @@ enum NotificationKind {
   LEASE_ENDING
   PAYMENT_RECEIVED
   MAINTENANCE_REQUESTED
+  MAINTENANCE_ASSIGNED
   MAINTENANCE_SCHEDULED
   MAINTENANCE_COMPLETED
 }
@@ -658,4 +663,19 @@ model Notification {
   @@index([userId, createdAt(sort: Desc)], map: "notifications_idx_user_created")
   @@index([emailStatus, sendAfter], map: "notifications_idx_outbox")
   @@map("notifications")
+}
+
+/// A landlord's address book of vendors they use. The vendor is one shared
+/// record (one per email), like a tenant; each landlord keeps their own list.
+model StaffVendor {
+  staffId   String   @map("staff_id") @db.Uuid
+  vendorId  String   @map("vendor_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staff  Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, vendorId])
+  @@index([vendorId], map: "staff_vendors_idx_vendor_id")
+  @@map("staff_vendors")
 }

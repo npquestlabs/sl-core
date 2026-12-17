@@ -33,11 +33,9 @@ export const UpdateMaintenanceRequestSchema = z
     status: z
       .enum(['PENDING', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELED'])
       .optional(),
-    vendorId: z
-      .string()
-      .uuid({ message: 'Invalid Vendor ID format' })
-      .optional(),
-    vendorResponse: z.string().optional(),
+    // No vendorId here: assigning goes through POST /maintenance/{id}/assign,
+    // which checks the vendor is in the landlord's own list. No vendorResponse
+    // either: that is the vendor's to write.
     scheduledFor: z.coerce
       .date({ invalid_type_error: 'Invalid scheduled date format' })
       .optional(),

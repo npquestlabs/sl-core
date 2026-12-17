@@ -9,6 +9,8 @@ import * as maintenanceRequestsService from '../services/maintenance.service'
 import * as unitService from '../services/unit.service'
 import * as complexService from '../services/complex.service'
 import { z } from 'zod'
+import { AssignVendorSchema } from '../schemas/vendor.schema'
+type AssignVendorInput = z.infer<typeof AssignVendorSchema>
 import { PaginationSchema } from '../schemas/extras.schema'
 import { LeaseStatus, Prisma } from '../../generated/prisma'
 
@@ -180,11 +182,11 @@ export const updateMaintenanceRequest = async (req: Request, res: Response) => {
   const input = UpdateMaintenanceRequestSchema.parse(req.body)
 
   const updatedRequest =
-    await maintenanceRequestsService.updateMaintenanceRequest(requestId, input)
-
-  if (!updatedRequest) {
-    return res.status(404).json({ error: 'Request not found or access denied' })
-  }
+    await maintenanceRequestsService.updateMaintenanceRequest(
+      user.staff.id,
+      requestId,
+      input,
+    )
 
   return res.status(200).json(updatedRequest)
 }
@@ -243,4 +245,37 @@ export const completeMaintenanceRequest = async (
   }
 
   return res.status(200).json(completedRequest)
+}
+
+export const assignVendor = async (req: Request, res: Response) =>
+  res.json(
+    await maintenanceRequestsService.assignVendor(
+      req.user!.staff!.id,
+      req.params.id,
+      (req.body as AssignVendorInput).vendorId,
+    ),
+  )
+
+export const unassignVendor = async (req: Request, res: Response) =>
+  res.json(
+    await maintenanceRequestsService.unassignVendor(
+      req.user!.staff!.id,
+      req.params.id,
+    ),
+  )
+
+/** The vendor's own job list */
+export const listMyJobs = async (req: Request, res: Response) => {
+  const { page, limit } = req.query as unknown as z.infer<
+    typeof PaginationSchema
+  >
+  res.json(
+    await maintenanceRequestsService.listAssignedToVendor(
+      req.user!.vendor!.id,
+      {
+        page,
+        limit,
+      },
+    ),
+  )
 }

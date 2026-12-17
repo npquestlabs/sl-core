@@ -395,3 +395,24 @@ export const sendNotificationEmail = (
   paragraphs: string[],
   link?: { href: string; label: string },
 ) => sendSimple(to, subject, paragraphs, link)
+
+/** A landlord added a vendor who has no account yet (names escaped by sendSimple) */
+export const sendVendorInviteEmail = (
+  to: string,
+  firstName: string,
+  landlordName: string,
+  token: string,
+) =>
+  sendSimple(
+    to,
+    `${landlordName} added you as a vendor on ${config.appName}`,
+    [
+      `Hi ${firstName},`,
+      `${landlordName} has added you to their list of vendors on ${config.appName}. Set a password to see the jobs they send you, schedule visits and mark work as done.`,
+      'This link expires in 7 days. If you were not expecting this, you can ignore this email.',
+    ],
+    {
+      href: `${config.vendorAppUrl}/accept-invite?token=${encodeURIComponent(token)}`,
+      label: 'Accept invitation',
+    },
+  )

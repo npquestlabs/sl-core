@@ -30,6 +30,8 @@ export default z.object({
   paystackFeePercent: z.coerce.number().min(0).max(10).default(1.95),
   paymentCallbackUrl: z.string().url().optional(),
   tenantAppUrl: z.string().url().default('http://localhost:3000'),
+  // Where vendors sign in: their invite links point here
+  vendorAppUrl: z.string().url().default('http://localhost:3000'),
   // Where this API is reachable from outside, printed on signed agreements as the
   // verification link. Trailing slash removed
   publicApiUrl: z

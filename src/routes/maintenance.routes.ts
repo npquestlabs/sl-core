@@ -1,11 +1,13 @@
 import { Router } from 'express'
-import { authenticate } from '../middlewares/auth.middleware'
+import { authenticate, expect } from '../middlewares/auth.middleware'
 import * as maintenanceRequestsController from '../controllers/maintenance.controller'
 import {
   validateBody,
+  validateParams,
   validateQuery,
 } from '../middlewares/validator.middleware'
-import { PaginationSchema } from '../schemas/extras.schema'
+import { AssignVendorSchema } from '../schemas/vendor.schema'
+import { IdParamSchema, PaginationSchema } from '../schemas/extras.schema'
 import {
   CreateMaintenanceRequestSchema,
   UpdateMaintenanceRequestSchema,
@@ -41,7 +43,28 @@ router.get(
   maintenanceRequestsController.getMaintenanceRequestsOfComplex,
 )
 
+// Landlords hand a request to a vendor from their own list, or take it back
+router.post(
+  '/:id/assign',
+  expect(['Staff']),
+  validateParams(IdParamSchema),
+  validateBody(AssignVendorSchema),
+  maintenanceRequestsController.assignVendor,
+)
+router.delete(
+  '/:id/assign',
+  expect(['Staff']),
+  validateParams(IdParamSchema),
+  maintenanceRequestsController.unassignVendor,
+)
+
 // Vendor-specific Routes
+router.get(
+  '/assigned',
+  expect(['Vendor']),
+  validateQuery(PaginationSchema),
+  maintenanceRequestsController.listMyJobs,
+)
 router.post(
   '/:id/vendor-response',
   maintenanceRequestsController.submitVendorResponse,

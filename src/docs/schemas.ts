@@ -654,6 +654,81 @@ export const MaintenanceRequest = z.object({
   ...timestamps,
 })
 
+// ---- vendors ------------------------------------------------------------------
+
+export const VendorView = z.object({
+  id,
+  firstName: z.string(),
+  lastName: z.string(),
+  middleName: z.string().nullable(),
+  email: z.string().email().nullable(),
+  phone: z.string().nullable(),
+  specialty: z.string().nullable(),
+  hasAccount: z.boolean().describe('Whether the vendor can log in yet'),
+})
+
+export const VendorDetail = VendorView.extend({
+  jobs: z
+    .array(
+      z.object({
+        id,
+        description: z.string(),
+        status: z.nativeEnum(MaintenanceStatus).nullable(),
+        scheduledFor: date.nullable(),
+        completedAt: date.nullable(),
+        cost: money.nullable(),
+        costCurrency: currency.nullable(),
+        createdAt: date,
+        unit: z.object({
+          id,
+          label: z.string(),
+          complex: z.object({ id, name: z.string() }),
+        }),
+      }),
+    )
+    .describe('Their work in my complexes only, newest first (up to 50)'),
+})
+
+export const AddVendorResult = z.object({
+  vendor: VendorView,
+  created: z
+    .boolean()
+    .describe(
+      'false: a vendor with this email already existed and was added to my list',
+    ),
+  invited: z.boolean().describe('An invite email was sent'),
+  inviteToken: z.string().optional().describe('Outside production only'),
+})
+
+export const VendorJob = z.object({
+  id,
+  description: z.string(),
+  photoUrl: z.string().nullable(),
+  status: z.nativeEnum(MaintenanceStatus).nullable(),
+  vendorResponse: z.string().nullable(),
+  scheduledFor: date.nullable(),
+  completedAt: date.nullable(),
+  cost: money.nullable(),
+  costCurrency: currency.nullable(),
+  createdAt: date,
+  unit: z.object({ label: z.string() }),
+  complex: z.object({
+    name: z.string(),
+    address: z.string().nullable(),
+    cityName: z.string(),
+  }),
+  contacts: z
+    .array(
+      z.object({
+        role: z.nativeEnum(StaffRole),
+        firstName: z.string(),
+        lastName: z.string(),
+        phone: z.string().nullable(),
+      }),
+    )
+    .describe("The complex's managers, to arrange access"),
+})
+
 /** Named components: these show up as models in Swagger UI. */
 // ---- notifications ------------------------------------------------------------
 
@@ -715,4 +790,8 @@ export const responseComponents = {
   MaintenanceRequest,
   Notification,
   NotificationList,
+  VendorView,
+  VendorDetail,
+  AddVendorResult,
+  VendorJob,
 }

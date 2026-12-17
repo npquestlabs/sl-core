@@ -7,6 +7,7 @@ import {
 } from '../middlewares/validator.middleware'
 import * as authController from '../controllers/auth.controller'
 import * as tenantController from '../controllers/tenant.controller'
+import * as vendorController from '../controllers/vendor.controller'
 import { AcceptInviteSchema } from '../schemas/tenant.schema'
 import {
   LoginSchema,
@@ -95,6 +96,13 @@ router.post(
   '/tenant-invites/accept',
   validateBody(AcceptInviteSchema),
   tenantController.acceptInvite,
+)
+
+// Vendor added by a landlord sets their password (no login yet)
+router.post(
+  '/vendor-invites/accept',
+  validateBody(AcceptInviteSchema),
+  vendorController.acceptInvite,
 )
 
 router.get('/me', me)
