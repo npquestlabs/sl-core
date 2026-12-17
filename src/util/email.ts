@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer'
+import type { SendMailOptions } from 'nodemailer'
 import { AppError } from './error'
 import config from '../configs/environment'
 import emailConfig, { emailEnabled } from '../configs/email'
@@ -92,7 +92,7 @@ const generateBaseHtml = (subject: string, contentHtml: string) => {
     `
 }
 
-const sendEmail = async (mailOptions: nodemailer.SendMailOptions) => {
+const sendEmail = async (mailOptions: SendMailOptions) => {
   if (!emailEnabled) {
     logger.info(
       `[email disabled] to: ${mailOptions.to} | subject: ${mailOptions.subject}`,
@@ -148,7 +148,7 @@ export const sendVerificationEmail = async (
 
   const htmlBody = generateBaseHtml(subject, htmlContent)
 
-  const mailOptions: nodemailer.SendMailOptions = {
+  const mailOptions: SendMailOptions = {
     from: `"${config.appName}" <${config.appEmail}>`,
     to: email,
     subject: subject,
@@ -198,7 +198,7 @@ export const sendPasswordResetEmail = async (
 
   const htmlBody = generateBaseHtml(subject, htmlContent)
 
-  const mailOptions: nodemailer.SendMailOptions = {
+  const mailOptions: SendMailOptions = {
     from: `"${config.appName}" <${config.appEmail}>`,
     to: email,
     subject: subject,
@@ -227,7 +227,7 @@ export const sendOtpEmail = async (email: string, otp: string) => {
     <p>Sincerely,<br>${config.appName}</p>
   `
   const htmlBody = generateBaseHtml(subject, htmlContent)
-  const mailOptions: nodemailer.SendMailOptions = {
+  const mailOptions: SendMailOptions = {
     from: `"${config.appName}" <${config.appEmail}>`,
     to: email,
     subject: subject,

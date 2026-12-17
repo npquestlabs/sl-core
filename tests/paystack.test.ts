@@ -225,7 +225,7 @@ describe('Paystack webhook', () => {
   })
 
   it('a success with the wrong amount marks the payment FAILED', async () => {
-    const { paymentId, reference, charged } = await checkout(1500.5)
+    const { paymentId, reference } = await checkout(1500.5)
     await sendWebhook(success(reference, 100)).expect(200)
     expect(await statusOf(paymentId)).toBe('FAILED')
   })
@@ -293,7 +293,7 @@ describe('GET /payments/verify/:reference', () => {
   })
 
   it("is 404 for someone else's payment", async () => {
-    const { reference, charged } = await checkout()
+    const { reference } = await checkout()
     await request(app)
       .get(`/api/v1/payments/verify/${reference}`)
       .set(auth(otherTenant.token))

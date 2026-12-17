@@ -12,7 +12,7 @@ export const SignAgreementSchema = z
     typedName: z.string().trim().min(2).max(255),
     /** An explicit "I have read it and sign it": a signature needs intent */
     consent: z.literal(true, {
-      errorMap: () => ({ message: 'Confirm you have read and agree to sign' }),
+      error: 'Confirm you have read and agree to sign',
     }),
     /** Required if the agreement has no address for you yet */
     address: address.optional(),

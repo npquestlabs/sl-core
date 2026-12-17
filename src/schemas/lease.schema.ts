@@ -1,5 +1,6 @@
 // src/schemas/lease.schema.ts
 import { z } from 'zod'
+import { typeError } from './extras.schema'
 import {
   LeaseDocumentKind,
   LeaseStatus,
@@ -43,19 +44,17 @@ const endsAfterStart = (
 export const CreateLeaseSchema = z
   .object({
     unitId: z
-      .string({ required_error: 'Unit ID is required' })
+      .string(typeError('Unit ID is required'))
       .uuid({ message: 'Invalid Unit ID format' }),
     tenantId: z
-      .string({ required_error: 'Tenant ID is required' })
+      .string(typeError('Tenant ID is required'))
       .uuid({ message: 'Invalid Tenant ID format' }),
-    startedAt: z.coerce.date({
-      required_error: 'Start date is required',
-      invalid_type_error: 'Invalid start date format',
-    }),
-    endsAt: z.coerce.date({
-      required_error: 'End date is required',
-      invalid_type_error: 'Invalid end date format',
-    }),
+    startedAt: z.coerce.date(
+      typeError('Start date is required', 'Invalid start date format'),
+    ),
+    endsAt: z.coerce.date(
+      typeError('End date is required', 'Invalid end date format'),
+    ),
     /** true: start as a DRAFT to review and send for signing. false: ACTIVE now (signed on paper) */
     draft: z.boolean().optional().default(false),
     /** Defaults to the unit's rent */
@@ -89,10 +88,9 @@ export const UpdateLeaseSchema = z
 // --- Schema for Renewing an Existing Lease ---
 export const RenewLeaseSchema = z.object({
   // Everything else is carried over from the existing lease
-  newEndsAt: z.coerce.date({
-    required_error: 'New end date is required',
-    invalid_type_error: 'Invalid new end date format',
-  }),
+  newEndsAt: z.coerce.date(
+    typeError('New end date is required', 'Invalid new end date format'),
+  ),
   advanceMonths: advanceMonths.optional().default(0),
   /** Replaces the house rules; leave out to keep the current ones */
   houseRules: HouseRulesSchema.optional(),

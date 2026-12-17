@@ -7,7 +7,7 @@ export const updateUser = async (req: Request, res: Response) => {
     const id = req.user?.id
     const updatedUser = await userService.updateUser(String(id), req.body)
     res.status(200).json(updatedUser)
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Failed to update staff' })
   }
 }

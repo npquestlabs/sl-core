@@ -85,7 +85,7 @@ describe('API docs', () => {
 
   it('serves the spec as JSON and the UI as HTML', async () => {
     const spec = await request(app).get('/api/v1/docs.json').expect(200)
-    expect(spec.body.openapi).toBe('3.0.3')
+    expect(spec.body.openapi).toBe('3.1.0')
     expect(spec.body.servers).toEqual([{ url: '/api/v1' }])
     expect(Object.keys(spec.body.paths).length).toBeGreaterThan(40)
 

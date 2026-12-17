@@ -12,16 +12,16 @@ export default z.object({
     return parsedValue
   }),
   databaseUrl: z.string({
-    required_error: 'DATABASE URL is Mandatory',
+    error: 'DATABASE URL is Mandatory',
   }),
   jwtSecret: z.string({
-    required_error: 'JWT SECRET is Mandatory',
+    error: 'JWT SECRET is Mandatory',
   }),
   googleClientId: z.string({
-    required_error: 'GOOGLE CLIENT ID is Mandatory',
+    error: 'GOOGLE CLIENT ID is Mandatory',
   }),
   googleClientSecret: z.string({
-    required_error: 'GOOGLE CLIENT SECRET is Mandatory',
+    error: 'GOOGLE CLIENT SECRET is Mandatory',
   }),
   appEmail: z.string(),
   appEmailPassword: z.string(),
@@ -58,6 +58,6 @@ export default z.object({
     .default('true')
     .transform((v) => v === 'true'),
   allowedOrigins: z.array(z.string(), {
-    required_error: 'ALLOWED ORIGINS is Mandatory',
+    error: 'ALLOWED ORIGINS is Mandatory',
   }),
 })

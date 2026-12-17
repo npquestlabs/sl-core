@@ -14,10 +14,10 @@ type Op = {
   description?: string
   /** Who may call it. 'public': no token. 'any': any logged-in user. */
   access: 'public' | 'any' | Role[]
-  params?: z.AnyZodObject
-  query?: z.AnyZodObject
-  headers?: z.AnyZodObject
-  body?: z.ZodTypeAny
+  params?: z.ZodObject
+  query?: z.ZodObject
+  headers?: z.ZodObject
+  body?: z.ZodType
   /** A non-JSON body (e.g. a multipart upload); replaces `body`. */
   bodyContent?: ZodOpenApiContentObject
   /** Sits behind the strict auth rate limiter (20 requests / 15 min / IP). */
@@ -34,13 +34,13 @@ const STANDARD: Record<number, string> = {
   429: 'Too many requests from this IP; retry after the `Retry-After` header',
 }
 
-export const json = (schema: z.ZodTypeAny) => ({
+export const json = (schema: z.ZodType) => ({
   content: { 'application/json': { schema } },
 })
 
 export const ok = (
   description: string,
-  schema: z.ZodTypeAny,
+  schema: z.ZodType,
 ): ZodOpenApiResponseObject => ({ description, ...json(schema) })
 
 export const binary = { type: 'string', format: 'binary' } as const
@@ -90,7 +90,14 @@ export function op(o: Op): ZodOpenApiOperationObject {
       .join('\n\n'),
     ...(o.access === 'public' ? { security: [] } : {}),
     ...(o.params || o.query || o.headers
-      ? { requestParams: { path: o.params, query: o.query, header: o.headers } }
+      ? {
+          // Only the locations that are set: zod-openapi reads every key given
+          requestParams: {
+            ...(o.params && { path: o.params }),
+            ...(o.query && { query: o.query }),
+            ...(o.headers && { header: o.headers }),
+          },
+        }
       : {}),
     ...(o.bodyContent
       ? { requestBody: { required: true, content: o.bodyContent } }

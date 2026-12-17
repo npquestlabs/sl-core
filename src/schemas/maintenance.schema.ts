@@ -1,13 +1,14 @@
 import { z } from 'zod'
+import { typeError } from './extras.schema'
 
 export const CreateMaintenanceRequestSchema = z
   .object({
     description: z
-      .string({ required_error: 'Description is required' })
+      .string(typeError('Description is required'))
       .min(10, { message: 'Description must be at least 10 characters long' }),
     // Photos are uploaded to POST /maintenance/{id}/photos, not linked
     scheduledFor: z.coerce
-      .date({ invalid_type_error: 'Invalid scheduled date format' })
+      .date({ error: 'Invalid scheduled date format' })
       .optional(),
   })
   .refine(
@@ -37,10 +38,10 @@ export const UpdateMaintenanceRequestSchema = z
     // which checks the vendor is in the landlord's own list. No vendorResponse
     // either: that is the vendor's to write.
     scheduledFor: z.coerce
-      .date({ invalid_type_error: 'Invalid scheduled date format' })
+      .date({ error: 'Invalid scheduled date format' })
       .optional(),
     completedAt: z.coerce
-      .date({ invalid_type_error: 'Invalid completion date format' })
+      .date({ error: 'Invalid completion date format' })
       .optional(),
     cost: z
       .number()
@@ -78,24 +79,15 @@ export const UpdateMaintenanceRequestSchema = z
 // -- Schema for vendor response
 export const VendorResponseSchema = z
   .object({
-    vendorResponse: z
-      .string({
-        required_error: 'Response is required',
-      })
-      .min(10, {
-        message: 'Response must be at least 10 characters long',
-      }),
-    scheduledFor: z.coerce.date({
-      required_error: 'Scheduled date is required',
-      invalid_type_error: 'Invalid scheduled date format',
+    vendorResponse: z.string(typeError('Response is required')).min(10, {
+      message: 'Response must be at least 10 characters long',
     }),
-    cost: z
-      .number({
-        required_error: 'Cost estimate is required',
-      })
-      .positive({
-        message: 'Cost must be a positive number',
-      }),
+    scheduledFor: z.coerce.date(
+      typeError('Scheduled date is required', 'Invalid scheduled date format'),
+    ),
+    cost: z.number(typeError('Cost estimate is required')).positive({
+      message: 'Cost must be a positive number',
+    }),
   })
   .refine((data) => data.scheduledFor > new Date(), {
     message: 'Scheduled date must be in the future',
@@ -105,19 +97,17 @@ export const VendorResponseSchema = z
 // -- Schema for completing maintenance
 export const CompleteMaintenanceSchema = z.object({
   completedAt: z.coerce
-    .date({
-      required_error: 'Completion date is required',
-      invalid_type_error: 'Invalid completion date format',
-    })
+    .date(
+      typeError(
+        'Completion date is required',
+        'Invalid completion date format',
+      ),
+    )
     // A function, so "now" is when the request arrives, not when the server started
     .default(() => new Date()),
-  cost: z
-    .number({
-      required_error: 'Actual cost is required',
-    })
-    .positive({
-      message: 'Cost must be a positive number',
-    }),
+  cost: z.number(typeError('Actual cost is required')).positive({
+    message: 'Cost must be a positive number',
+  }),
   receiptUrl: z
     .string()
     .url({

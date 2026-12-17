@@ -22,7 +22,7 @@ and \`inviteToken\` so flows can be finished without an inbox.
 
 export const openApiDocument = createDocument(
   {
-    openapi: '3.0.3',
+    openapi: '3.1.0',
     info: { title: 'Smart Landlord API', version: '1.0.0', description },
     // Relative, so "Try it out" calls whichever host is serving the docs
     servers: [{ url: '/api/v1' }],
@@ -85,5 +85,12 @@ export const openApiDocument = createDocument(
     },
   },
   // Request dates arrive as JSON strings and are coerced by the validators
-  { defaultDateSchema: { type: 'string', format: 'date-time' } },
+  {
+    override: (ctx) => {
+      if (ctx.zodSchema._zod.def.type === 'date') {
+        ctx.jsonSchema.type = 'string'
+        ctx.jsonSchema.format = 'date-time'
+      }
+    },
+  },
 )

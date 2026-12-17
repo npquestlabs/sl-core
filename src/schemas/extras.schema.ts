@@ -1,22 +1,32 @@
 import { z } from 'zod'
 
+/**
+ * One message when a field is missing, another when it has the wrong type
+ * (zod's own message if none is given). zod 4 replaced `required_error` and
+ * `invalid_type_error` with a single `error`.
+ */
+export const typeError = (required: string, invalid?: string) => ({
+  error: (issue: { input?: unknown }) =>
+    issue.input === undefined ? required : invalid,
+})
+
 export const PaginationSchema = z.object({
   limit: z
     .string()
     .transform((val) => parseInt(val, 10))
-    .default('15')
+    .default(15)
     .refine((val) => !isNaN(val) && val > 0, {
       message: 'Limit must be a positive number',
     }),
   page: z
     .string()
     .transform((val) => parseInt(val, 10))
-    .default('1')
+    .default(1)
     .refine((val) => !isNaN(val) && val > 0, {
       message: 'Page must be a positive number',
     }),
   filter: z.string().max(99, 'Filter text too long').optional(),
-  order: z.record(z.enum(['asc', 'desc'])).optional(),
+  order: z.record(z.string(), z.enum(['asc', 'desc'])).optional(),
 })
 
 export const EmailSchema = z.object({

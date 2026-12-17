@@ -52,7 +52,7 @@ export const PageMeta = z.object({
   total: z.number().int().describe('Total rows across all pages'),
 })
 
-export const paged = <T extends z.ZodTypeAny>(item: T) =>
+export const paged = <T extends z.ZodType>(item: T) =>
   z.object({ data: z.array(item), meta: PageMeta })
 
 // ---- people -----------------------------------------------------------------
