@@ -545,6 +545,12 @@ describe('Inbox', () => {
         },
         [{ userId: stranger.user.id, email: stranger.user.email }],
       )
+      // A fast machine makes all three in the same millisecond, and then
+      // "newest first" has no right answer
+      await prisma.notification.updateMany({
+        where: { userId: stranger.user.id, title: `Inbox ${i}` },
+        data: { createdAt: new Date(Date.now() - (3 - i) * 1000) },
+      })
     }
   })
 

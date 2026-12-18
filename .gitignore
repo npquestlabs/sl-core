@@ -6,6 +6,7 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+error.txt
 
 # Dependencies
 node_modules/
