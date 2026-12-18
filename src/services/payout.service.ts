@@ -1,4 +1,5 @@
 import { prisma } from '../configs/prisma'
+import { audit } from './audit.service'
 import { AppError } from '../util/error'
 import { LocalUser } from '../types'
 import { PayoutAccount, PayoutAccountType, StaffRole } from '../../generated/prisma'
@@ -58,10 +59,26 @@ export async function setPayoutAccount(user: LocalUser, input: SetPayoutAccountI
     accountNumberLast4: input.accountNumber.slice(-4),
     accountName: sub.account_name ?? null,
   }
-  const saved = await prisma.payoutAccount.upsert({
-    where: { staffId: staff.id },
-    create: { staffId: staff.id, subaccountCode: sub.subaccount_code, ...data },
-    update: data,
+  const saved = await prisma.$transaction(async (tx) => {
+    const account = await tx.payoutAccount.upsert({
+      where: { staffId: staff.id },
+      create: { staffId: staff.id, subaccountCode: sub.subaccount_code, ...data },
+      update: data,
+    })
+    // Where the rent goes: if it is ever changed by a thief, this shows when
+    await audit(
+      'payout.account_set',
+      {
+        target: { type: 'payout_account', id: account.id },
+        meta: {
+          bankName: data.bankName,
+          last4: data.accountNumberLast4,
+          previousLast4: existing?.accountNumberLast4 ?? null,
+        },
+      },
+      tx,
+    )
+    return account
   })
   return { created: !existing, account: toView(saved) }
 }
@@ -80,4 +97,24 @@ export async function payoutAccountForLease(leaseId: string) {
     include: { staff: { include: { payoutAccount: true } } },
   })
   return owner?.staff.payoutAccount ?? null
+}
+
+/** Which of these complexes can be paid online: the same owner as above */
+export async function complexesPaidOnline(complexIds: string[]) {
+  if (!paystack.isPaystackConfigured()) return new Set<string>()
+  const owners = await prisma.complexAssignment.findMany({
+    where: { role: StaffRole.SUPERADMIN, complexId: { in: complexIds } },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      complexId: true,
+      staff: { select: { payoutAccount: { select: { id: true } } } },
+    },
+  })
+  const first = new Map<string, boolean>()
+  for (const { complexId, staff } of owners) {
+    if (!first.has(complexId)) {
+      first.set(complexId, Boolean(staff.payoutAccount))
+    }
+  }
+  return new Set([...first].filter(([, ready]) => ready).map(([id]) => id))
 }

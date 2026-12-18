@@ -18,7 +18,31 @@ import {
 import { MONTHS_PER_PERIOD } from '../util/rent-schedule'
 import { staffTenantScope } from './tenant.service'
 import { rentSummaries } from './rent.service'
+import { complexesPaidOnline } from './payout.service'
 import { LocalUser } from '../types'
+
+/**
+ * Landlord and tenant as the other one sees them on a lease: who they are and
+ * how to reach them. Never ID numbers or bank details: those are for their own
+ * profile, and the signed agreement reads them separately.
+ */
+const leaseParties = {
+  tenant: {
+    omit: { idNumber: true },
+    include: { user: { omit: { password: true } } },
+  },
+  staff: {
+    omit: {
+      idNumber: true,
+      proofOfOwnership: true,
+      bankName: true,
+      bankAccount: true,
+      mobileMoneyNumber: true,
+      logoKey: true,
+    },
+    include: { user: { omit: { password: true } } },
+  },
+} satisfies Prisma.LeaseInclude
 
 /**
  * What a tenant may see: every lease except a draft that hasn't been sent to
@@ -139,17 +163,7 @@ export const getLeaseDetails = async (
           complex: true,
         },
       },
-      tenant: {
-        include: {
-          user: { omit: { password: true } },
-        },
-      },
-      staff: {
-        // Updated from 'staff'
-        include: {
-          user: { omit: { password: true } },
-        },
-      },
+      ...leaseParties,
     },
   })
 
@@ -244,8 +258,7 @@ export const createLease = async (
     },
     include: {
       unit: true,
-      tenant: { include: { user: { omit: { password: true } } } },
-      staff: { include: { user: { omit: { password: true } } } },
+      ...leaseParties,
     },
   })
 
@@ -325,8 +338,7 @@ export const renewLease = async (
       },
       include: {
         unit: true,
-        tenant: { include: { user: { omit: { password: true } } } },
-        staff: { include: { user: { omit: { password: true } } } },
+        ...leaseParties,
       },
     }),
     prisma.lease.update({
@@ -409,7 +421,7 @@ export const listLeasesForStaff = async (staffId: string) => {
     },
     include: {
       unit: { include: { complex: true } },
-      tenant: { include: { user: { omit: { password: true } } } },
+      tenant: leaseParties.tenant,
     },
     orderBy: {
       createdAt: 'desc',
@@ -485,11 +497,13 @@ export async function countLeases(where: Prisma.LeaseWhereInput = {}) {
 
 /** Where a lease sits on a tenant's home screen: now, next, or history. */
 function tenantLeaseRank(
-  lease: { status: LeaseStatus | null; startedAt: Date },
+  lease: { status: LeaseStatus | null; startedAt: Date; endsAt: Date },
   now: Date,
 ) {
   const status = lease.status ?? LeaseStatus.ACTIVE
   if (status === LeaseStatus.ACTIVE && lease.startedAt <= now) return 0 // where I live
+  // Renewed early: still where I live, until its last day
+  if (status === LeaseStatus.RENEWED && lease.endsAt > now) return 0
   if (status === LeaseStatus.ACTIVE || status === LeaseStatus.PENDING) return 1 // upcoming
   return 2 // renewed, expired, terminated
 }
@@ -536,7 +550,10 @@ export async function listLeasesForTenant(
     },
   })
 
-  const rent = await rentSummaries(leases, now)
+  const [rent, paidOnline] = await Promise.all([
+    rentSummaries(leases, now),
+    complexesPaidOnline(leases.map((l) => l.unit.complex.id)),
+  ])
 
   // Stable sort: within a group, the newest-first order from the query holds
   return leases
@@ -550,5 +567,6 @@ export async function listLeasesForTenant(
         email: staff.user.email,
       },
       rent: rent.get(lease.id)!,
+      canPayOnline: paidOnline.has(lease.unit.complex.id),
     }))
 }

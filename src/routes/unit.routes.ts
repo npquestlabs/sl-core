@@ -5,8 +5,7 @@ import {
   validateBody,
   validateQuery,
 } from '../middlewares/validator.middleware'
-import { UpdateUnitSchema } from '../schemas/unit.schema'
-import { PaginationSchema } from '../schemas/extras.schema'
+import { ListUnitsQuerySchema, UpdateUnitSchema } from '../schemas/unit.schema'
 
 const router = express.Router()
 
@@ -15,7 +14,7 @@ router.use(authenticate)
 router.get(
   '/',
   expect(['Staff']),
-  validateQuery(PaginationSchema),
+  validateQuery(ListUnitsQuerySchema),
   unitsController.staffGetUnits,
 )
 

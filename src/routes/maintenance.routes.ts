@@ -12,6 +12,7 @@ import * as photoController from '../controllers/maintenance-photo.controller'
 import { IdParamSchema, PaginationSchema } from '../schemas/extras.schema'
 import {
   CreateMaintenanceRequestSchema,
+  ListMaintenanceQuerySchema,
   PhotoParamSchema,
   PhotoQuerySchema,
   UpdateMaintenanceRequestSchema,
@@ -28,7 +29,7 @@ router.post(
 )
 router.get(
   '/',
-  validateQuery(PaginationSchema),
+  validateQuery(ListMaintenanceQuerySchema),
   maintenanceRequestsController.getMaintenanceRequests,
 )
 router.put(
@@ -86,12 +87,32 @@ router.delete(
   photoController.removePhoto,
 )
 
+// A tenant follows the problems they reported
+router.get(
+  '/mine',
+  expect(['Tenant']),
+  validateQuery(ListMaintenanceQuerySchema),
+  maintenanceRequestsController.listMyReports,
+)
+router.get(
+  '/mine/:id',
+  expect(['Tenant']),
+  validateParams(IdParamSchema),
+  maintenanceRequestsController.getMyReport,
+)
+
 // Vendor-specific Routes
 router.get(
   '/assigned',
   expect(['Vendor']),
-  validateQuery(PaginationSchema),
+  validateQuery(ListMaintenanceQuerySchema),
   maintenanceRequestsController.listMyJobs,
+)
+router.get(
+  '/assigned/:id',
+  expect(['Vendor']),
+  validateParams(IdParamSchema),
+  maintenanceRequestsController.getMyJob,
 )
 router.post(
   '/:id/vendor-response',
@@ -100,6 +121,14 @@ router.post(
 router.post(
   '/:id/complete',
   maintenanceRequestsController.completeMaintenanceRequest,
+)
+
+// Last: "/assigned" and "/mine" above must not be read as an id
+router.get(
+  '/:id',
+  expect(['Staff']),
+  validateParams(IdParamSchema),
+  maintenanceRequestsController.getMaintenanceRequest,
 )
 
 export default router

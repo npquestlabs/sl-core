@@ -144,6 +144,51 @@ describe('GET /leases and /leases/:leaseId', () => {
     await request(app).get(url).set(auth(otherTenant.token)).expect(404)
     await request(app).get(url).set(auth(otherStaff.token)).expect(404)
   })
+
+  it('never carries an ID number or bank details, to either side', async () => {
+    const secrets = ['GHA-711122233-6', 'GHA-799988877-5', '0011223344', '0244999888']
+    await prisma.tenant.update({
+      where: { id: tenant.user.tenant!.id },
+      data: { idType: 'GH_CARD', idNumber: secrets[0] },
+    })
+    await prisma.staff.update({
+      where: { id: staff.user.staff!.id },
+      data: {
+        idType: 'GH_CARD',
+        idNumber: secrets[1],
+        bankAccount: secrets[2],
+        mobileMoneyNumber: secrets[3],
+      },
+    })
+    const { unit } = await createComplexWithUnit(staff.token)
+    const created = await createLease(unit.id)
+    const url = `/api/v1/leases/${created.id}`
+    const get = (path: string, token: string) =>
+      request(app).get(path).set(auth(token)).expect(200)
+
+    const list = await get('/api/v1/leases', staff.token)
+    const asLandlord = await get(url, staff.token)
+    const asTenant = await get(url, tenant.token)
+    const currentLease = await get(`/api/v1/units/${unit.id}`, staff.token)
+    const renewed = await request(app)
+      .post(`${url}/renew`)
+      .set(auth(staff.token))
+      .send({ newEndsAt: daysFromNow(730), advanceMonths: 0 })
+      .expect(200)
+
+    // Still says who they are
+    expect(asLandlord.body.tenant.lastName).toBe('tenant')
+    expect(asTenant.body.staff.lastName).toBe('staff')
+    const sent = JSON.stringify([
+      created,
+      list.body,
+      asLandlord.body,
+      asTenant.body,
+      currentLease.body,
+      renewed.body,
+    ])
+    for (const secret of secrets) expect(sent).not.toContain(secret)
+  })
 })
 
 describe('Renew and terminate', () => {
@@ -211,6 +256,49 @@ describe('Maintenance requests', () => {
       .set(auth(staff.token))
       .expect(200)
     expect(JSON.stringify(list.body)).toContain(created.body.id)
+  })
+
+  it('shows tenants their own reports only, without the price', async () => {
+    const { unit } = await createComplexWithUnit(staff.token)
+    await createLease(unit.id)
+    const url = '/api/v1/maintenance'
+    const report = async (who: { token: string }, description: string) =>
+      (
+        await request(app)
+          .post(`${url}/units/${unit.id}`)
+          .set(auth(who.token))
+          .send({ description })
+          .expect(201)
+      ).body.id as string
+    const mine = await report(tenant, 'The bedroom light does not work')
+    const landlords = await report(staff, 'The last tenant broke the gate')
+    await prisma.maintenanceRequest.update({
+      where: { id: mine },
+      data: { cost: 350, vendorResponse: 'This will cost 350 cedis' },
+    })
+
+    const get = (path: string, who = tenant) =>
+      request(app).get(url + path).set(auth(who.token))
+    const one = await get(`/mine/${mine}`).expect(200)
+    expect(one.body).toMatchObject({
+      id: mine,
+      status: 'PENDING',
+      vendor: null,
+      photos: [],
+      unit: { id: unit.id, label: 'A1' },
+    })
+    expect(JSON.stringify(one.body)).not.toMatch(/350|cost/)
+
+    for (const path of ['/mine?show=open&limit=100', `/units/${unit.id}`]) {
+      const list = await get(path).expect(200)
+      const ids = list.body.data.map((r: { id: string }) => r.id)
+      expect(ids).toContain(mine)
+      expect(ids).not.toContain(landlords)
+      expect(JSON.stringify(list.body)).not.toMatch(/350|password/)
+    }
+    await get(`/mine/${landlords}`).expect(404)
+    await get(`/mine/${mine}`, otherTenant).expect(404)
+    await get('/mine', staff).expect(403)
   })
 
   it('blocks tenants who do not lease the unit', async () => {

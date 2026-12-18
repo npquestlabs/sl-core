@@ -16,6 +16,8 @@ export type AuditAction =
   | 'auth.password_changed'
   | 'auth.password_reset_requested'
   | 'payment.recorded'
+  | 'payment.canceled'
+  | 'payout.account_set'
   | 'lease.terminated'
   | 'lease_document.deleted'
 

@@ -3,6 +3,7 @@ import { connectPrisma, prisma } from './configs/prisma'
 import config from './configs/environment'
 import { logger } from './configs/logger'
 import { connectEmail } from './configs/email'
+import { checkPdfRenderer } from './documents/renderer'
 import { JobRunner } from './jobs/runner'
 import { JOBS } from './jobs/jobs'
 
@@ -25,6 +26,7 @@ connectPrisma()
     process.exit(1)
   })
 void connectEmail()
+void checkPdfRenderer()
 
 const server = app.listen(port, () => {
   logger.info(`Server is running on ${config.port}`)

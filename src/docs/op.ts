@@ -20,7 +20,7 @@ type Op = {
   body?: z.ZodType
   /** A non-JSON body (e.g. a multipart upload); replaces `body`. */
   bodyContent?: ZodOpenApiContentObject
-  /** Sits behind the strict auth rate limiter (20 requests / 15 min / IP). */
+  /** Sits behind the strict auth rate limiters (see createAuthLimiters). */
   authLimited?: boolean
   responses: Record<number, ZodOpenApiResponseObject>
   /** Extra error codes this route returns, with what they mean here. */

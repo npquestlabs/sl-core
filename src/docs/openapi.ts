@@ -31,7 +31,7 @@ export const openApiDocument = createDocument(
       {
         name: 'Auth',
         description:
-          'Sign-up, login, passwords, invites. Rate limited: 20 requests / 15 min per IP',
+          'Sign-up, login, passwords, invites. Rate limited per 15 min: 20 requests per email and IP, 100 per IP',
       },
       { name: 'Users' },
       { name: 'Staff' },

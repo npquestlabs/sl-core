@@ -196,6 +196,14 @@ describe('Online rent goes to the complex owner, tenant pays the fee', () => {
       .post('/api/v1/payments/checkout')
       .set(auth(tenant.token))
       .send({ leaseId, amount: 1500 })
+  /** What the tenant's app is told, before they try to pay */
+  const canPayOnline = async () =>
+    (
+      await request(app)
+        .get('/api/v1/leases/mine')
+        .set(auth(tenant.token))
+        .expect(200)
+    ).body.find((l: { id: string }) => l.id === leaseId).canPayOnline
 
   it("is refused (409) while the owner hasn't set up payouts, and nothing is created", async () => {
     const before = await prisma.payment.count({ where: { leaseId } })
@@ -203,6 +211,7 @@ describe('Online rent goes to the complex owner, tenant pays the fee', () => {
     expect(res.body.error).toMatch(/landlord hasn't set up online payments/)
     expect(await prisma.payment.count({ where: { leaseId } })).toBe(before)
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(await canPayOnline()).toBe(false)
   })
 
   it("routes to the owner's subaccount (not the caretaker's), with the fee on top", async () => {
@@ -221,6 +230,7 @@ describe('Online rent goes to the complex owner, tenant pays the fee', () => {
           accountNumberLast4: '1111',
         },
       })
+      expect(await canPayOnline()).toBe(s === owner)
     }
 
     paystackReplies({ authorization_url: 'https://checkout.paystack.com/x', access_code: 'x', reference: 'x' })

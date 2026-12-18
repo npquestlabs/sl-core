@@ -1,0 +1,62 @@
+# Render Blueprint: the production API as code. In Render: New > Blueprint,
+# pick this repo. Values marked `sync: false` are asked for once in the
+# dashboard and never stored here.
+services:
+  - type: web
+    name: sl-core
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    # Closest Render region to Ghana
+    region: frankfurt
+    # Not the free plan: it sleeps after 15 idle minutes (stopping the
+    # background jobs) and has no pre-deploy step. Starter has 512 MB, enough
+    # for the API plus Chrome rendering two PDFs at a time (tested locally).
+    plan: starter
+    # Database changes are applied before the new version takes traffic; if a
+    # migration fails, the old version keeps running
+    preDeployCommand: npx prisma migrate deploy
+    # 503 only when the database is unreachable (email or PDF trouble is
+    # reported as "degraded" and doesn't restart the service)
+    healthCheckPath: /api/v1/health
+    envVars:
+      # Neon: the pooled connection string, and the direct one for migrations
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Gmail address and its app password
+      - key: APP_EMAIL
+        sync: false
+      - key: APP_EMAIL_PASS
+        sync: false
+      # The three apps' origins, comma-separated (CORS and the origin check)
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # Where emailed links point; the API refuses to start on localhost values
+      - key: STAFF_APP_URL
+        sync: false
+      - key: TENANT_APP_URL
+        sync: false
+      - key: VENDOR_APP_URL
+        sync: false
+      # This API's public address, printed on signed agreements (QR link)
+      - key: PUBLIC_API_URL
+        sync: false
+      # Uploads: production stores files only in Cloudinary (Render's disk is
+      # wiped on every deploy and restart)
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYMENT_CALLBACK_URL
+        sync: false

@@ -331,6 +331,9 @@ model Payment {
   /// Why a payment FAILED. EXPIRED (we gave up waiting) is the only one that can
   /// still turn into COMPLETED, if Paystack later reports the money arrived.
   failureReason        PaymentFailureReason? @map("failure_reason")
+  /// When and why the landlord took back a payment recorded by mistake
+  canceledAt           DateTime?             @map("canceled_at") @db.Timestamptz(6)
+  cancelReason         String?               @map("cancel_reason") @db.VarChar(300)
   transactionRef       String?               @unique @map("transaction_ref") @db.VarChar(255)
   feeAmount            Decimal?              @map("fee_amount") @db.Decimal(18, 2)
   receiptUrl           String?               @map("receipt_url") @db.VarChar(1023)
@@ -450,6 +453,7 @@ enum PaymentStatus {
   COMPLETED
   FAILED
   REFUNDED
+  CANCELED // recorded by mistake; kept, with cancel_reason, but never counted
 }
 
 enum PaymentFailureReason {
@@ -619,10 +623,12 @@ enum NotificationKind {
   RENT_OVERDUE
   LEASE_ENDING
   PAYMENT_RECEIVED
+  PAYMENT_CANCELED
   MAINTENANCE_REQUESTED
   MAINTENANCE_ASSIGNED
   MAINTENANCE_SCHEDULED
   MAINTENANCE_COMPLETED
+  MAINTENANCE_CANCELED
 }
 
 enum EmailStatus {

@@ -487,8 +487,12 @@ describe('Event notices', () => {
     const scheduled = (await ofKind('MAINTENANCE_SCHEDULED')).filter((n) =>
       n.dedupeKey.includes(id),
     )
-    expect(scheduled.map((n) => n.userId)).toEqual([tenant.user.id])
-    expect(scheduled[0].title).toMatch(/^Repair scheduled for/)
+    // The tenant hears the day; only the landlord, who pays, hears the price
+    const to = (userId: string) => scheduled.filter((n) => n.userId === userId)
+    expect(scheduled).toHaveLength(2)
+    expect(to(tenant.user.id)[0].title).toMatch(/^Repair scheduled for/)
+    expect(JSON.stringify(to(tenant.user.id))).not.toMatch(/GHS/)
+    expect(to(staff.user.id)[0].title).toMatch(/will come on .* for GHS 80/)
 
     await request(app)
       .post(`/api/v1/maintenance/${id}/complete`)

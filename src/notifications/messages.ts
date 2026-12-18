@@ -112,6 +112,22 @@ export const paymentReceived = (
   link: tenantLeaseLink(lease.id),
 })
 
+export const paymentCanceled = (
+  lease: LeaseRef,
+  payment: { id: string; amount: Money; currency: string; paidAt: Date | null },
+  reason: string,
+): Message => ({
+  kind: NotificationKind.PAYMENT_CANCELED,
+  key: `payment-canceled:${payment.id}`,
+  title: `Payment cancelled: ${formatMoney(payment.currency, payment.amount)}`,
+  paragraphs: [
+    `Your landlord cancelled the payment of ${formatMoney(payment.currency, payment.amount)} for ${place(lease)}${payment.paidAt ? ` recorded for ${formatDate(payment.paidAt)}` : ''}. It no longer counts, and its receipt is no longer valid.`,
+    `Their reason: "${reason}"`,
+    'If you did pay this, speak to your landlord.',
+  ],
+  link: tenantLeaseLink(lease.id),
+})
+
 type RequestRef = {
   id: string
   description: string
@@ -153,6 +169,22 @@ export const maintenanceScheduled = (
   ],
 })
 
+/** To the landlord: the same visit, with what it will cost them */
+export const maintenanceQuoted = (
+  r: RequestRef,
+  vendor: string,
+  quote: { scheduledFor: Date; cost: number },
+): Message => ({
+  kind: NotificationKind.MAINTENANCE_SCHEDULED,
+  key: `maintenance-quoted:${r.id}:${quote.scheduledFor.toISOString()}:${quote.cost}`,
+  title: `${vendor} will come on ${formatDate(quote.scheduledFor)} for ${formatMoney('GHS', quote.cost)}`,
+  paragraphs: [
+    `${vendor} answered about the repair at ${unitName(r)} ("${gist(r.description)}").`,
+    `Visit: ${formatDate(quote.scheduledFor)}. Price: ${formatMoney('GHS', quote.cost)}.`,
+    'If you do not agree, speak to them before the visit, or give the repair to somebody else in Smart Landlord.',
+  ],
+})
+
 export const maintenanceCompleted = (r: RequestRef): Message => ({
   kind: NotificationKind.MAINTENANCE_COMPLETED,
   key: `maintenance-completed:${r.id}`,
@@ -160,6 +192,21 @@ export const maintenanceCompleted = (r: RequestRef): Message => ({
   paragraphs: [
     `The repair at ${unitName(r)} ("${gist(r.description)}") has been marked as completed.`,
     'If the problem is not fixed, report it again in the app.',
+  ],
+})
+
+export const maintenanceCanceled = (
+  r: RequestRef,
+  audience: 'REPORTER' | 'VENDOR',
+): Message => ({
+  kind: NotificationKind.MAINTENANCE_CANCELED,
+  key: `maintenance-canceled:${r.id}`,
+  title: `The repair at ${unitName(r)} was cancelled`,
+  paragraphs: [
+    `The request at ${unitName(r)} ("${gist(r.description)}") was cancelled by the landlord.`,
+    audience === 'VENDOR'
+      ? 'You no longer need to do this job.'
+      : 'If the problem is still there, speak to your landlord.',
   ],
 })
 
@@ -176,4 +223,5 @@ export const maintenanceAssigned = (
     `"${gist(r.description)}"`,
     'Open Smart Landlord to schedule a visit and give a cost estimate.',
   ],
+  link: `${config.vendorAppUrl}/dashboard/jobs/${encodeURIComponent(r.id)}`,
 })

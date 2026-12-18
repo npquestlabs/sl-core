@@ -35,7 +35,11 @@ import {
   CreateComplexSchema,
   UpdateComplexSchema,
 } from '../schemas/complex.schema'
-import { CreateUnitSchema, UpdateUnitSchema } from '../schemas/unit.schema'
+import {
+  CreateUnitSchema,
+  ListUnitsQuerySchema,
+  UpdateUnitSchema,
+} from '../schemas/unit.schema'
 import {
   CreateLeaseSchema,
   LeaseDocumentParamSchema,
@@ -56,6 +60,7 @@ import {
   UpdateMyTenantProfileSchema,
 } from '../schemas/tenant.schema'
 import {
+  CancelPaymentSchema,
   CheckoutSchema,
   CreatePaymentSchema,
   GetPaymentsQuerySchema,
@@ -68,6 +73,7 @@ import {
 import {
   CompleteMaintenanceSchema,
   CreateMaintenanceRequestSchema,
+  ListMaintenanceQuerySchema,
   UpdateMaintenanceRequestSchema,
   VendorResponseSchema,
   PhotoParamSchema,
@@ -508,9 +514,9 @@ const propertyPaths: ZodOpenApiPathsObject = {
   '/units': {
     get: op({
       tag: 'Units',
-      summary: 'All units I manage, across complexes',
+      summary: 'All units I manage, across complexes or in one',
       access: ['Staff'],
-      query: PaginationSchema,
+      query: ListUnitsQuerySchema,
       responses: { 200: ok('Page of units', S.paged(S.Unit)) },
     }),
   },
@@ -665,7 +671,7 @@ const leasePaths: ZodOpenApiPathsObject = {
       tag: 'Rent',
       summary: 'Leases with overdue rent, worst first',
       description:
-        'Active and ended (EXPIRED) leases: a debt stays listed after the lease ends. Rent is overdue 5 days after its due date. Computed from the leases and completed payments on each request.',
+        'Active, ended, terminated and renewed leases: a debt stays listed after the lease ends. Rent is overdue 5 days after its due date. Computed from the leases and completed payments on each request.',
       access: ['Staff'],
       responses: { 200: ok('Leases in arrears', S.ArrearsList) },
     }),
@@ -987,13 +993,13 @@ const paymentPaths: ZodOpenApiPathsObject = {
         '',
         "Money goes straight to the landlord's payout account; the platform never holds it. The tenant pays the processing fee.",
         '',
-        'A checkout still unpaid after a day is marked FAILED with failureReason EXPIRED. On an ended (EXPIRED) lease the tenant can pay rent they still owe, up to that amount.',
+        'A checkout still unpaid after a day is marked FAILED with failureReason EXPIRED. On a lease that is over (expired, ended early or renewed) the tenant can pay rent they still owe, up to that amount.',
       ].join('\n'),
       access: ['Tenant'],
       body: CheckoutSchema,
       responses: { 201: ok('Checkout started', S.Checkout) },
       errors: {
-        404: 'Lease not found, not mine, or neither active nor ended',
+        404: 'Lease not found, not mine, or still a draft',
         409: "The landlord hasn't set up online payments yet; or the lease has ended and the payment isn't rent, or is more than what is owed",
         502: 'Paystack is unreachable or failed; safe to retry',
         503: 'Online payments are not configured on this server',
@@ -1065,6 +1071,22 @@ const paymentPaths: ZodOpenApiPathsObject = {
       errors: { 404: 'Not found, or no access' },
     }),
   },
+  '/payments/{id}/cancel': {
+    post: op({
+      tag: 'Payments',
+      summary: 'Take back a payment recorded by mistake',
+      description:
+        'It stays on record as CANCELED with the reason, and no longer counts towards rent. The tenant is told, with the reason. Its `transactionRef` is freed, so the payment can be recorded again correctly.',
+      access: ['Staff'],
+      params: IdParamSchema,
+      body: CancelPaymentSchema,
+      responses: { 200: ok('Cancelled', S.Payment) },
+      errors: {
+        404: 'Not found, or no access',
+        409: 'Paid online, or not a received payment (already cancelled, pending or failed)',
+      },
+    }),
+  },
   '/payments/{id}/receipt': {
     get: op({
       tag: 'Payments',
@@ -1128,9 +1150,13 @@ const maintenancePaths: ZodOpenApiPathsObject = {
     get: op({
       tag: 'Maintenance',
       summary: 'Requests across complexes I manage',
+      description:
+        '`filter` matches the description, unit, complex or vendor. `show=open`: waiting, planned or being fixed.',
       access: ['Staff'],
-      query: PaginationSchema,
-      responses: { 200: ok('Page of requests', S.paged(S.MaintenanceRequest)) },
+      query: ListMaintenanceQuerySchema,
+      responses: {
+        200: ok('Page of requests', S.paged(S.MaintenanceListItem)),
+      },
     }),
   },
   '/maintenance/units/{unitId}': {
@@ -1148,6 +1174,8 @@ const maintenancePaths: ZodOpenApiPathsObject = {
     get: op({
       tag: 'Maintenance',
       summary: 'Requests for a unit',
+      description:
+        'Staff see every request. A tenant sees only the ones they reported, as in `GET /maintenance/mine`.',
       access: ['Staff', 'Tenant'],
       params: unitId,
       query: PaginationSchema,
@@ -1166,28 +1194,70 @@ const maintenancePaths: ZodOpenApiPathsObject = {
       errors: { 404: 'Complex not found, or not one I manage' },
     }),
   },
+  '/maintenance/mine': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'Problems I reported (tenant)',
+      description:
+        'Newest first, also from homes I have left. No prices, and no contact details of the vendor.',
+      access: ['Tenant'],
+      query: ListMaintenanceQuerySchema,
+      responses: { 200: ok('Page of my reports', S.paged(S.MyReport)) },
+    }),
+  },
+  '/maintenance/mine/{id}': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'A problem I reported (tenant)',
+      access: ['Tenant'],
+      params: IdParamSchema,
+      responses: { 200: ok('My report', S.MyReport) },
+      errors: { 404: 'Not found, or somebody else reported it' },
+    }),
+  },
   '/maintenance/assigned': {
     get: op({
       tag: 'Maintenance',
       summary: 'My jobs (vendor)',
       description:
-        "Requests assigned to me, newest first, with the address and the complex's managers to call. No tenant details.",
+        "Requests assigned to me, newest first, with the address and the complex's managers to call. No tenant details. `show=open`: not finished; `show=closed`: done or cancelled.",
       access: ['Vendor'],
-      query: PaginationSchema,
+      query: ListMaintenanceQuerySchema,
       responses: { 200: ok('Page of jobs', S.paged(S.VendorJob)) },
     }),
   },
+  '/maintenance/assigned/{id}': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'One of my jobs (vendor)',
+      access: ['Vendor'],
+      params: IdParamSchema,
+      responses: { 200: ok('Job', S.VendorJob) },
+      errors: { 404: 'Not found, or not (or no longer) given to me' },
+    }),
+  },
   '/maintenance/{id}': {
+    get: op({
+      tag: 'Maintenance',
+      summary: 'A request, with who reported it',
+      access: ['Staff'],
+      params: IdParamSchema,
+      responses: { 200: ok('Request', S.MaintenanceDetail) },
+      errors: { 404: 'Not found, or not in a complex I manage' },
+    }),
     put: op({
       tag: 'Maintenance',
       summary: 'Update a request (description, status, schedule)',
       description:
-        'Only requests in complexes I manage. To give it to a vendor use `POST /maintenance/{id}/assign`.',
+        'Only requests in complexes I manage. The person who reported it is told when it is planned, done or cancelled (the vendor too, when cancelled). To give it to a vendor use `POST /maintenance/{id}/assign`.',
       access: ['Staff'],
       params: IdParamSchema,
       body: UpdateMaintenanceRequestSchema,
       responses: { 200: ok('Updated', S.MaintenanceRequest) },
-      errors: { 404: 'Not found, or not in a complex I manage' },
+      errors: {
+        404: 'Not found, or not in a complex I manage',
+        409: 'Already completed or cancelled: its status and date are final',
+      },
     }),
   },
   '/maintenance/{id}/assign': {
@@ -1294,7 +1364,7 @@ const maintenancePaths: ZodOpenApiPathsObject = {
       tag: 'Maintenance',
       summary: 'Vendor schedules a job, with an estimate',
       description:
-        'For a new (PENDING) or already scheduled job: sending it again reschedules. The person who reported it is told.',
+        'For a new (PENDING) or already scheduled job: sending it again reschedules. The person who reported it is told the day, and the landlord the day and the price.',
       access: ['Vendor'],
       params: IdParamSchema,
       body: VendorResponseSchema,

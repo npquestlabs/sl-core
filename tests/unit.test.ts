@@ -250,6 +250,36 @@ describe('Unit Routes (/api/v1/complexes/:complexId/units)', () => {
     })
   })
 
+  describe('GET /units?complexId=', () => {
+    const list = (complexId: string) =>
+      request(app)
+        .get('/api/v1/units')
+        .query({ complexId })
+        .set('Authorization', `Bearer ${staffTokens1.access}`)
+
+    it('lists only the units of that complex', async () => {
+      const response = await list(complex1.id).expect(200)
+      const units: { label: string; complex: { id: string } }[] =
+        response.body.data
+      expect(units.length).toBeGreaterThanOrEqual(1)
+      expect(units.every((u) => u.complex.id === complex1.id)).toBe(true)
+    })
+
+    it('shows nothing of a complex someone else manages', async () => {
+      await request(app)
+        .post(`/api/v1/complexes/${complex2.id}/units`)
+        .set('Authorization', `Bearer ${staffTokens2.access}`)
+        .send(generateUnitData())
+        .expect(201)
+      const response = await list(complex2.id).expect(200)
+      expect(response.body.data).toEqual([])
+    })
+
+    it('refuses an id that is not one', async () => {
+      await list('nope').expect(400)
+    })
+  })
+
   describe('GET /complexes/:complexId/units/:unitId', () => {
     it('should get a single unit by ID from a managed complex', async () => {
       const unitRes = await request(app)

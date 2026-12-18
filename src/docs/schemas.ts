@@ -415,13 +415,27 @@ export const TenantLease = Lease.omit({ staffId: true }).extend({
   rent: RentSummary.describe(
     'Headline figures; per-period detail is at GET /leases/{leaseId}/balance',
   ),
+  canPayOnline: z
+    .boolean()
+    .describe(
+      'Whether the landlord can be paid online. If not, the tenant pays them directly',
+    ),
 })
 
 export const ArrearsList = z.object({
   data: z.array(
     z.object({
       leaseId: id,
-      tenant: TenantProfile.pick({ id: true, firstName: true, lastName: true }),
+      leaseStatus: z
+        .nativeEnum(LeaseStatus)
+        .nullable()
+        .describe('Old leases are listed too, while rent is owed on them'),
+      tenant: TenantProfile.pick({
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+      }),
       unit: z.object({ id, label: z.string() }),
       complex: Complex.pick({ id: true, name: true }),
       currency,
@@ -614,6 +628,11 @@ export const Payment = z.object({
     .describe(
       'Why it FAILED. EXPIRED: still unpaid a day after checkout. Only an EXPIRED payment can still become COMPLETED, if Paystack reports the money arrived late.',
     ),
+  canceledAt: date.nullable(),
+  cancelReason: z
+    .string()
+    .nullable()
+    .describe('Why the landlord took it back, if CANCELED'),
   transactionRef: z.string().nullable(),
   feeAmount: money.nullable(),
   tenantFee: money.nullable().describe('Processing fee the tenant paid on top'),
@@ -622,7 +641,12 @@ export const Payment = z.object({
   lease: z.object({
     id,
     status: z.nativeEnum(LeaseStatus).nullable(),
-    unit: z.object({ id, label: z.string(), complexId: id }),
+    unit: z.object({
+      id,
+      label: z.string(),
+      complexId: id,
+      complex: Complex.pick({ name: true }),
+    }),
     tenant: TenantProfile.pick({ id: true, firstName: true, lastName: true }),
   }),
 })
@@ -684,6 +708,10 @@ const PhotoRef = z.object({
   height: z.number().int(),
 })
 
+const MyPhotoRef = PhotoRef.extend({
+  mine: z.boolean().describe('Whether I added it, so I can remove it'),
+})
+
 export const MaintenanceRequest = z.object({
   id,
   unitId: id,
@@ -722,6 +750,54 @@ export const VendorView = z.object({
   hasAccount: z.boolean().describe('Whether the vendor can log in yet'),
 })
 
+const RequestPlace = z.object({
+  id,
+  label: z.string(),
+  complex: z.object({ id, name: z.string() }),
+})
+
+export const MaintenanceListItem = MaintenanceRequest.extend({
+  unit: RequestPlace,
+  vendor: VendorView.pick({
+    id: true,
+    firstName: true,
+    lastName: true,
+    phone: true,
+  }).nullable(),
+})
+
+export const MaintenanceDetail = MaintenanceRequest.extend({
+  photos: z.array(PhotoRef),
+  unit: RequestPlace,
+  vendor: VendorView.nullable(),
+  reporter: z
+    .object({
+      firstName: z.string(),
+      lastName: z.string(),
+      phone: z.string().nullable(),
+      role: z.enum(['Staff', 'Tenant', 'Vendor']),
+    })
+    .nullable(),
+})
+
+export const MyReport = z.object({
+  id,
+  description: z.string(),
+  status: z.nativeEnum(MaintenanceStatus).nullable(),
+  scheduledFor: date.nullable(),
+  completedAt: date.nullable(),
+  ...timestamps,
+  unit: RequestPlace,
+  vendor: VendorView.pick({
+    firstName: true,
+    lastName: true,
+    specialty: true,
+  })
+    .nullable()
+    .describe('Who will come to fix it'),
+  photos: z.array(MyPhotoRef),
+})
+
 export const VendorDetail = VendorView.extend({
   jobs: z
     .array(
@@ -758,7 +834,7 @@ export const AddVendorResult = z.object({
 export const VendorJob = z.object({
   id,
   description: z.string(),
-  photos: z.array(PhotoRef),
+  photos: z.array(MyPhotoRef),
   status: z.nativeEnum(MaintenanceStatus).nullable(),
   vendorResponse: z.string().nullable(),
   scheduledFor: date.nullable(),
@@ -856,6 +932,9 @@ export const responseComponents = {
   Bank,
   StaffSummary,
   MaintenanceRequest,
+  MaintenanceListItem,
+  MaintenanceDetail,
+  MyReport,
   Notification,
   NotificationList,
   VendorView,

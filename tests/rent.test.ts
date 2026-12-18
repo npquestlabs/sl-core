@@ -183,6 +183,38 @@ describe('terminated leases', () => {
     expect(res.body.periods).toHaveLength(3) // nothing after today's termination
     expect(res.body.overdue).toBe('3000.00')
   })
+
+  it('keep what is owed on the arrears list, as renewed leases do, until it is paid', async () => {
+    const ended = await lease(staff, { startedAt: startedMonthsAgo(2, 10) })
+    await request(app).put(`/api/v1/leases/${ended.id}/terminate`).set(auth(staff.token)).expect(200)
+    const old = await lease(staff, { startedAt: startedMonthsAgo(2, 10) })
+    const renewed = await request(app)
+      .post(`/api/v1/leases/${old.id}/renew`)
+      .set(auth(staff.token))
+      .send({ newEndsAt: addMonthsUTC(now(), 24).toISOString(), advanceMonths: 0 })
+      .expect(200)
+
+    const arrears = async () =>
+      (await request(app).get('/api/v1/leases/arrears').set(auth(staff.token)).expect(200)).body
+        .data as { leaseId: string; leaseStatus: string; overdue: string }[]
+    const rows = await arrears()
+    expect(rows.find((r) => r.leaseId === ended.id)).toMatchObject({
+      leaseStatus: 'TERMINATED',
+      overdue: '3000.00',
+    })
+    expect(rows.find((r) => r.leaseId === old.id)).toMatchObject({
+      leaseStatus: 'RENEWED',
+      overdue: '3000.00',
+    })
+    // Owed once: the new lease hasn't started, so it adds nothing
+    expect(rows.find((r) => r.leaseId === renewed.body.id)).toBeUndefined()
+
+    await pay(ended.id, 3000)
+    await pay(old.id, 3000)
+    const ids = (await arrears()).map((r) => r.leaseId)
+    expect(ids).not.toContain(ended.id)
+    expect(ids).not.toContain(old.id)
+  })
 })
 
 describe('GET /leases/arrears', () => {

@@ -1,0 +1,21 @@
+# Built inside the image instead
+node_modules
+dist
+generated
+.cache
+*.tsbuildinfo
+
+# Never in an image: secrets come from the host's environment settings
+.env
+.env.*
+!.env.example
+
+# Not needed to run
+.git
+.github
+tests
+coverage
+uploads
+*.md
+*.docx
+*.pdf

@@ -153,6 +153,83 @@ describe('Idempotency', () => {
   })
 })
 
+describe('POST /payments/:id/cancel', () => {
+  const cancel = (id: string, token = staff.token, reason = 'Typed the wrong amount') =>
+    request(app).post(`/api/v1/payments/${id}/cancel`).set(auth(token)).send({ reason })
+  const paid = async () =>
+    (await request(app).get(`/api/v1/leases/${leaseId}/balance`).set(auth(staff.token)).expect(200))
+      .body.paid as string
+
+  it('keeps the payment with its reason, stops counting it and tells the tenant', async () => {
+    const before = await paid()
+    const transactionRef = ref()
+    const body = { leaseId, amount: 900, method: 'MOBILE_MONEY', transactionRef }
+    const made = await record(staff.token, body).expect(201)
+    expect(await paid()).not.toBe(before)
+
+    const res = await cancel(made.body.id).expect(200)
+    expect(res.body).toMatchObject({
+      paymentStatus: 'CANCELED',
+      cancelReason: 'Typed the wrong amount',
+      amount: '900',
+    })
+    expect(res.body.canceledAt).toBeTruthy()
+    expect(await paid()).toBe(before)
+
+    const note = await prisma.notification.findFirstOrThrow({
+      where: { userId: tenant.user.id, kind: 'PAYMENT_CANCELED', dedupeKey: { contains: made.body.id } },
+    })
+    expect(note.body).toContain('Typed the wrong amount')
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'payment.canceled', targetId: made.body.id },
+    })
+    expect(log.meta).toMatchObject({ transactionRef })
+
+    // No receipt for it any more, and the real payment can use the same reference
+    await request(app)
+      .get(`/api/v1/payments/${made.body.id}/receipt`)
+      .set(auth(tenant.token))
+      .expect(409)
+    const again = await record(staff.token, { ...body, amount: 90 }).expect(201)
+    expect(again.body.id).not.toBe(made.body.id)
+  })
+
+  it('happens once, even when tapped twice', async () => {
+    const { body } = await record(staff.token, { leaseId, amount: 5, method: 'CASH' }).expect(201)
+    const results = await Promise.all([cancel(body.id), cancel(body.id)])
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409])
+    expect(
+      await prisma.notification.count({
+        where: { kind: 'PAYMENT_CANCELED', dedupeKey: { contains: body.id } },
+      }),
+    ).toBe(1)
+  })
+
+  it('needs a reason, and only the managing landlord may do it', async () => {
+    const { body } = await record(staff.token, { leaseId, amount: 5, method: 'CASH' }).expect(201)
+    await cancel(body.id, staff.token, '  ').expect(400)
+    await cancel(body.id, otherStaff.token).expect(404)
+    await cancel(body.id, tenant.token).expect(403)
+    const p = await prisma.payment.findUniqueOrThrow({ where: { id: body.id } })
+    expect(p.paymentStatus).toBe('COMPLETED')
+  })
+
+  it('refuses money that was paid online', async () => {
+    const online = await prisma.payment.create({
+      data: {
+        leaseId,
+        amount: 100,
+        type: 'RENT',
+        dueDate: new Date(),
+        paymentStatus: 'COMPLETED',
+        transactionRef: `sl_${faker.string.uuid()}`,
+      },
+    })
+    const res = await cancel(online.id).expect(409)
+    expect(res.body.error).toMatch(/paid online/)
+  })
+})
+
 describe('GET /payments', () => {
   it('staff see payments for their complexes only', async () => {
     const theirs = await record(otherStaff.token, {
@@ -208,6 +285,23 @@ describe('GET /payments', () => {
       .get('/api/v1/payments?status=NOT_A_STATUS')
       .set(auth(staff.token))
       .expect(400)
+  })
+
+  it('pages through payments made on the same day without repeats or gaps', async () => {
+    const paidAt = '2026-03-01'
+    for (let i = 0; i < 5; i++) {
+      await record(staff.token, { leaseId, amount: 10 + i, method: 'CASH', paidAt }).expect(201)
+    }
+    const seen: number[] = []
+    for (const page of [1, 2, 3]) {
+      const res = await request(app)
+        .get(`/api/v1/payments?from=${paidAt}&to=${paidAt}&limit=2&page=${page}`)
+        .set(auth(staff.token))
+        .expect(200)
+      seen.push(...res.body.data.map((p: { amount: string }) => Number(p.amount)))
+      expect(res.body.data[0].lease.unit.complex.name).toBeTruthy()
+    }
+    expect(seen).toEqual([14, 13, 12, 11, 10]) // newest record first
   })
 
   it('GET /payments/:id respects access rules', async () => {

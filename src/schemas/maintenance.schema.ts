@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { typeError } from './extras.schema'
+import { PaginationSchema, typeError } from './extras.schema'
+
+export const ListMaintenanceQuerySchema = PaginationSchema.extend({
+  /** open: waiting, planned or being fixed. closed: completed or canceled */
+  show: z.enum(['open', 'closed', 'completed', 'canceled']).optional(),
+})
 
 export const CreateMaintenanceRequestSchema = z
   .object({
@@ -117,6 +122,7 @@ export const CompleteMaintenanceSchema = z.object({
 })
 
 // Type definitions
+export type ListMaintenanceQuery = z.infer<typeof ListMaintenanceQuerySchema>
 export type CreateMaintenanceRequestInput = z.infer<
   typeof CreateMaintenanceRequestSchema
 >

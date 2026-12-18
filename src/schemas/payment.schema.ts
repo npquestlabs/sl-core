@@ -36,6 +36,8 @@ export const GetPaymentsQuerySchema = PaginationSchema.extend({
   complexId: z.string().uuid('Invalid complex ID format').optional(),
   from: z.coerce.date({ error: 'Invalid from date' }).optional(),
   to: z.coerce.date({ error: 'Invalid to date' }).optional(),
+  /** Only what I pay as a tenant, for someone who is also a landlord */
+  mine: z.enum(['true']).optional(),
 })
 
 export const CheckoutSchema = z.object({
@@ -44,10 +46,20 @@ export const CheckoutSchema = z.object({
   type: z.nativeEnum(PaymentType).default(PaymentType.RENT),
 })
 
+export const CancelPaymentSchema = z.object({
+  // The tenant reads this too
+  reason: z
+    .string({ error: 'Say why this payment is being cancelled' })
+    .trim()
+    .min(3, 'Say why this payment is being cancelled')
+    .max(300, 'Use a shorter reason'),
+})
+
 export const ReferenceParamSchema = z.object({
   reference: z.string().min(1).max(255),
 })
 
+export type CancelPaymentInput = z.infer<typeof CancelPaymentSchema>
 export type CheckoutInput = z.infer<typeof CheckoutSchema>
 export type CreatePaymentInput = z.infer<typeof CreatePaymentSchema>
 export type GetPaymentsQuery = z.infer<typeof GetPaymentsQuerySchema>

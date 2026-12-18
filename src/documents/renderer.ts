@@ -76,18 +76,35 @@ export class ChromiumRenderer implements PdfRenderer {
       this.browser = Promise.resolve().then(async () => {
         const { default: puppeteer } = loadPuppeteer()
         const b = await puppeteer.launch({
-          headless: true,
-          // Containers often run as root, where Chrome's sandbox can't start
-          args:
-            process.env.CHROMIUM_NO_SANDBOX === 'true' ? ['--no-sandbox'] : [],
+          // On servers, chrome-headless-shell: the same layout engine without
+          // the GPU, audio and other processes a desktop browser starts (in a
+          // container the GPU process crash-loops and eats the CPU)
+          headless:
+            process.env.CHROMIUM_HEADLESS_SHELL === 'true' ? 'shell' : true,
+          // A cold start on a small instance (half a CPU) can take a while
+          timeout: 60_000,
+          args: [
+            // Containers block the kernel feature Chrome's own sandbox needs
+            ...(process.env.CHROMIUM_NO_SANDBOX === 'true'
+              ? ['--no-sandbox']
+              : []),
+            '--disable-gpu',
+            // Docker gives /dev/shm only 64 MB; use /tmp for shared memory
+            '--disable-dev-shm-usage',
+          ],
         })
         b.on('disconnected', () => {
           this.browser = null // crashed or closed: relaunch on next render
         })
         return b
       })
-      this.browser.catch(() => {
+      this.browser.catch((e: unknown) => {
         this.browser = null
+        if (String((e as Error)?.message).includes('No usable sandbox')) {
+          logger.error(
+            "Chrome can't use its sandbox here (containers usually block it). Set CHROMIUM_NO_SANDBOX=true; the renderer's other limits still apply (no JavaScript, no network, a non-root user, a time limit).",
+          )
+        }
       })
     }
     return this.browser
@@ -207,15 +224,74 @@ class MissingRenderer implements PdfRenderer {
   async close() {}
 }
 
+// ---- is it working? ----------------------------------------------------------------------
+
+type PdfHealth = {
+  status: 'unchecked' | 'ok' | 'failing' | 'missing'
+  /** For the logs and operators, never shown to API users */
+  error?: string
+}
+let health: PdfHealth = { status: 'unchecked' }
+
+export const pdfHealth = (): Readonly<PdfHealth> => health
+
+/** Every render reports how it went, so /health reflects reality */
+class Tracked implements PdfRenderer {
+  constructor(private readonly inner: PdfRenderer) {}
+  get name() {
+    return this.inner.name
+  }
+  async render(job: RenderJob) {
+    try {
+      const pdf = await this.inner.render(job)
+      health = { status: 'ok' }
+      return pdf
+    } catch (e) {
+      health = {
+        status: this.inner instanceof MissingRenderer ? 'missing' : 'failing',
+        error: String((e as Error)?.message ?? e).slice(0, 300),
+      }
+      throw e
+    }
+  }
+  close() {
+    return this.inner.close()
+  }
+}
+
+/**
+ * Renders a one-line page at startup. A broken renderer (Chrome missing a
+ * library, no sandbox, Gotenberg unreachable) shows up in the logs and on
+ * /health at boot, instead of as a 500 for the first landlord who asks for a
+ * rent card. Also starts Chrome, so that landlord doesn't wait for it.
+ */
+export async function checkPdfRenderer(): Promise<boolean> {
+  try {
+    const pdf = await getRenderer().render({
+      html: '<!doctype html><p>ok</p>',
+      paper: 'A4',
+      margin: { top: 10, right: 10, bottom: 10, left: 10 },
+    })
+    if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error('Not a PDF')
+    logger.info(`PDF renderer works (${getRenderer().name})`)
+    return true
+  } catch (e) {
+    logger.error(
+      `PDF renderer FAILED (${getRenderer().name}): agreements, rent cards and receipts can't be generated. ${health.error ?? e}`,
+    )
+    return false
+  }
+}
+
 let current: PdfRenderer | null = null
 
 export function getRenderer(): PdfRenderer {
   if (!current) {
     if (envConfig.gotenbergUrl)
-      current = new GotenbergRenderer(envConfig.gotenbergUrl)
+      current = new Tracked(new GotenbergRenderer(envConfig.gotenbergUrl))
     else if (!envConfig.isProduction || envConfig.pdfRenderer === 'chromium') {
-      current = new ChromiumRenderer()
-    } else current = new MissingRenderer()
+      current = new Tracked(new ChromiumRenderer())
+    } else current = new Tracked(new MissingRenderer())
   }
   return current
 }
@@ -223,7 +299,7 @@ export function getRenderer(): PdfRenderer {
 /** Tests swap in a fake; null resets to the configured one */
 export async function setRenderer(next: PdfRenderer | null) {
   await current?.close()
-  current = next
+  current = next && new Tracked(next)
 }
 
 export async function closeRenderer() {

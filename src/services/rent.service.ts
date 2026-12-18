@@ -113,13 +113,21 @@ export async function getLeaseBalance(
 
 /**
  * Every lease in the landlord's complexes that has overdue rent, worst first.
- * Includes ended (EXPIRED) leases: a debt doesn't go away when the lease does.
+ * Includes leases that ended, were ended early or were renewed: a debt
+ * doesn't go away when the lease does.
  * Computed on read: one query for leases, one grouped query for payments.
  */
 export async function listArrears(staffId: string, now = new Date()) {
   const leases = await prisma.lease.findMany({
     where: {
-      status: { in: [LeaseStatus.ACTIVE, LeaseStatus.EXPIRED] },
+      status: {
+        in: [
+          LeaseStatus.ACTIVE,
+          LeaseStatus.EXPIRED,
+          LeaseStatus.TERMINATED,
+          LeaseStatus.RENEWED,
+        ],
+      },
       deletedAt: null,
       startedAt: { lte: now },
       ...leaseInManagedComplex(staffId),
@@ -167,6 +175,7 @@ export async function listArrears(staffId: string, now = new Date()) {
       )!
       return {
         leaseId: lease.id,
+        leaseStatus: lease.status,
         tenant: lease.tenant,
         unit: { id: lease.unit.id, label: lease.unit.label },
         complex: lease.unit.complex,

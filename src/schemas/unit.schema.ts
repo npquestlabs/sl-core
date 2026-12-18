@@ -1,5 +1,11 @@
 import z from 'zod'
 import { UnitType } from '../../generated/prisma'
+import { PaginationSchema } from './extras.schema'
+
+export const ListUnitsQuerySchema = PaginationSchema.extend({
+  /** Only the units of this complex */
+  complexId: z.string().uuid('Invalid complex ID').optional(),
+})
 
 const count = (max: number) => z.number().int().min(0).max(max)
 

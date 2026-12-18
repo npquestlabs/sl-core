@@ -119,6 +119,8 @@ export async function getStaffComplexes(
           },
         },
       },
+      // Without a fixed order, pages can repeat or miss properties
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: limit,
       skip: (page - 1) * limit,
     }),

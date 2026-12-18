@@ -1,4 +1,8 @@
-import { CreateUnitSchema, UpdateUnitSchema } from '../schemas/unit.schema'
+import {
+  CreateUnitSchema,
+  ListUnitsQuerySchema,
+  UpdateUnitSchema,
+} from '../schemas/unit.schema'
 import { prisma } from '../configs/prisma'
 import { NotFoundError } from '../util/error'
 import { PaginationSchema } from '../schemas/extras.schema'
@@ -173,12 +177,13 @@ export async function deleteUnit(where: Prisma.UnitWhereUniqueInput) {
 
 export async function getStaffUnits(
   staffId: string,
-  pagination: z.infer<typeof PaginationSchema>,
+  query: z.infer<typeof ListUnitsQuerySchema>,
 ): Promise<PaginatedResponse<ListedUnit>> {
-  const { page, limit, filter } = pagination
+  const { page, limit, filter, complexId } = query
 
   const whereClause: Prisma.UnitWhereInput = {
     deletedAt: null,
+    complexId,
     complex: {
       deletedAt: null,
       assignments: {
@@ -228,6 +233,8 @@ export async function getStaffUnits(
           },
         },
       },
+      // Without a fixed order, pages can repeat or miss units
+      orderBy: [{ complex: { name: 'asc' } }, { label: 'asc' }, { id: 'asc' }],
       take: limit,
       skip: (page - 1) * limit,
     }),

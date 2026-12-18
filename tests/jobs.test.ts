@@ -81,7 +81,7 @@ function sendWebhook(event: unknown) {
 async function lease(data: {
   startedAt: Date
   endsAt: Date
-  status?: 'ACTIVE' | 'DRAFT' | 'TERMINATED' | 'EXPIRED'
+  status?: 'ACTIVE' | 'DRAFT' | 'TERMINATED' | 'EXPIRED' | 'RENEWED'
   deletedAt?: Date
 }) {
   return prisma.lease.create({
@@ -517,6 +517,32 @@ describe('Paying off an ended lease', () => {
     expect(tooMuch.body.error).toMatch(/you can pay up to GHS \d/)
 
     expect((await checkout(ended.id, 100, 'UTILITY')).status).toBe(409)
+  })
+
+  it('also takes what is owed on a lease ended early or renewed', async () => {
+    const over = { startedAt: ago(100 * DAY), endsAt: ago(10 * DAY) }
+    for (const status of ['TERMINATED', 'RENEWED'] as const) {
+      const old = await lease({
+        ...over,
+        status,
+        ...(status === 'TERMINATED' && { terminatedAt: ago(50 * DAY) }),
+      })
+      expect((await checkout(old.id, 1000)).status).toBe(201)
+      // Ended after 50 days: two months of rent, not the whole lease
+      const most = status === 'TERMINATED' ? 2000 : 3000
+      expect((await checkout(old.id, most)).status).toBe(201)
+      expect((await checkout(old.id, most + 1000)).status).toBe(409)
+      expect((await checkout(old.id, 100, 'UTILITY')).status).toBe(409)
+    }
+  })
+
+  it('a lease renewed early can still be paid ahead until its last day', async () => {
+    const running = await lease({
+      startedAt: ago(2 * DAY),
+      endsAt: new Date(Date.now() + 60 * DAY),
+      status: 'RENEWED',
+    })
+    expect((await checkout(running.id, 2000)).status).toBe(201)
   })
 
   it('refuses a payment into an ended lease with nothing owed', async () => {

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
 import * as paymentService from '../services/payment.service'
 import {
+  CancelPaymentInput,
   CheckoutInput,
   CreatePaymentInput,
   GetPaymentsQuery,
@@ -31,6 +32,16 @@ export const listPayments = async (req: Request, res: Response) => {
 
 export const getPayment = async (req: Request, res: Response) => {
   const payment = await paymentService.getPayment(req.user!, req.params.id)
+  return res.status(200).json(payment)
+}
+
+export const cancelPayment = async (req: Request, res: Response) => {
+  const { reason } = req.body as CancelPaymentInput
+  const payment = await paymentService.cancelPayment(
+    req.user!,
+    req.params.id,
+    reason,
+  )
   return res.status(200).json(payment)
 }
 

@@ -20,7 +20,7 @@ import * as paystack from './paystack.service'
 import { payoutAccountForLease } from './payout.service'
 import { countedRentPayment, scheduleFor } from './rent.service'
 import { notify, tenantRecipient } from './notification.service'
-import { paymentReceived } from '../notifications/messages'
+import { paymentCanceled, paymentReceived } from '../notifications/messages'
 import envConfig from '../configs/environment'
 import { LocalUser, PaginatedResponse } from '../types'
 
@@ -29,7 +29,14 @@ const paymentInclude = {
     select: {
       id: true,
       status: true,
-      unit: { select: { id: true, label: true, complexId: true } },
+      unit: {
+        select: {
+          id: true,
+          label: true,
+          complexId: true,
+          complex: { select: { name: true } },
+        },
+      },
       tenant: { select: { id: true, firstName: true, lastName: true } },
     },
   },
@@ -156,12 +163,15 @@ export async function listPayments(
   user: LocalUser,
   query: GetPaymentsQuery,
 ): Promise<PaginatedResponse<PaymentWithLease>> {
-  const { page, limit, status, type, leaseId, unitId, complexId, from, to } = query
+  const { page, limit, status, type, leaseId, unitId, complexId, from, to, mine } =
+    query
 
   const where: Prisma.PaymentWhereInput = {
     AND: [
       paymentAccessScope(user),
       { deletedAt: null },
+      // One person can be both: their rent must not mix with their tenants'
+      mine ? paymentAccessScope({ ...user, staff: null }) : {},
       status ? { paymentStatus: status } : {},
       type ? { type } : {},
       leaseId ? { leaseId } : {},
@@ -175,7 +185,9 @@ export async function listPayments(
     prisma.payment.findMany({
       where,
       include: paymentInclude,
-      orderBy: { paidAt: 'desc' },
+      // Many payments share a date: without a tie-breaker, pages could repeat
+      // one and miss another
+      orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
       skip: (page - 1) * limit,
       take: limit,
     }),
@@ -196,6 +208,75 @@ export async function getPayment(user: LocalUser, id: string) {
   return payment
 }
 
+/**
+ * Takes back a payment the landlord recorded by mistake. It stays on record
+ * with the reason, but no longer counts towards rent. Only for payments
+ * recorded by hand: money that moved online can't be un-happened here.
+ */
+export async function cancelPayment(
+  user: LocalUser,
+  id: string,
+  reason: string,
+) {
+  const payment = await prisma.payment.findFirst({
+    where: {
+      id,
+      deletedAt: null,
+      lease: staffLeaseScope(user.staff!.id),
+    },
+  })
+  if (!payment) throw new AppError('Payment not found', 404)
+  if (payment.transactionRef?.startsWith(CHECKOUT_REF_PREFIX)) {
+    throw new AppError(
+      'This was paid online, so it cannot be cancelled here',
+      409,
+    )
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Only while it still counts, so cancelling twice happens once
+    const { count } = await tx.payment.updateMany({
+      where: { id, paymentStatus: PaymentStatus.COMPLETED },
+      data: {
+        paymentStatus: PaymentStatus.CANCELED,
+        canceledAt: new Date(),
+        cancelReason: reason,
+        // Freed, so the same transaction can be recorded again correctly.
+        // The audit log keeps it
+        transactionRef: null,
+      },
+    })
+    if (count === 0) {
+      throw new AppError('Only a received payment can be cancelled', 409)
+    }
+    await audit(
+      'payment.canceled',
+      {
+        target: { type: 'payment', id },
+        meta: {
+          leaseId: payment.leaseId,
+          amount: payment.amount.toFixed(2),
+          transactionRef: payment.transactionRef,
+          reason,
+        },
+      },
+      tx,
+    )
+    const p = await tx.payment.findUniqueOrThrow({
+      where: { id },
+      select: noticeSelect,
+    })
+    // They were told it was received, and may hold its receipt
+    await notify(tx, paymentCanceled(p.lease, p, reason), [
+      tenantRecipient(p.lease.tenant),
+    ])
+    return tx.payment.findUniqueOrThrow({
+      where: { id },
+      include: paymentInclude,
+    })
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Online payments (Paystack)
 // ---------------------------------------------------------------------------
@@ -213,8 +294,15 @@ export async function startCheckout(user: LocalUser, input: CheckoutInput) {
     where: {
       id: input.leaseId,
       tenantId,
-      // An ended lease can still be paid off, but not paid into (below)
-      status: { in: [LeaseStatus.ACTIVE, LeaseStatus.EXPIRED] },
+      // A lease that is over can still be paid off, but not paid into (below)
+      status: {
+        in: [
+          LeaseStatus.ACTIVE,
+          LeaseStatus.EXPIRED,
+          LeaseStatus.TERMINATED,
+          LeaseStatus.RENEWED,
+        ],
+      },
       deletedAt: null,
     },
     select: {
@@ -229,9 +317,13 @@ export async function startCheckout(user: LocalUser, input: CheckoutInput) {
     },
   })
   if (!lease) {
-    throw new AppError('Active lease not found', 404)
+    throw new AppError('Lease not found', 404)
   }
-  if (lease.status === LeaseStatus.EXPIRED) {
+  // Renewed early, the old lease still runs to its last day
+  const running =
+    lease.status === LeaseStatus.ACTIVE ||
+    (lease.status === LeaseStatus.RENEWED && lease.endsAt > new Date())
+  if (!running) {
     await checkArrearsPayment(lease, input)
   }
   if (!paystack.isPaystackConfigured()) {
@@ -430,25 +522,28 @@ export async function reconcile(tx: paystack.PaystackTransaction) {
   return prisma.payment.findUnique({ where: { id: payment.id } })
 }
 
+/** What the tenant's notices need: how much, where, and who to tell */
+const noticeSelect = {
+  id: true,
+  amount: true,
+  currency: true,
+  paidAt: true,
+  lease: {
+    select: {
+      id: true,
+      rentCurrency: true,
+      unit: { select: { label: true, complex: { select: { name: true } } } },
+      tenant: {
+        select: { userId: true, email: true, user: { select: { email: true } } },
+      },
+    },
+  },
+} satisfies Prisma.PaymentSelect
+
 async function notifyPaymentReceived(db: Prisma.TransactionClient, paymentId: string) {
   const p = await db.payment.findUniqueOrThrow({
     where: { id: paymentId },
-    select: {
-      id: true,
-      amount: true,
-      currency: true,
-      paidAt: true,
-      lease: {
-        select: {
-          id: true,
-          rentCurrency: true,
-          unit: { select: { label: true, complex: { select: { name: true } } } },
-          tenant: {
-            select: { userId: true, email: true, user: { select: { email: true } } },
-          },
-        },
-      },
-    },
+    select: noticeSelect,
   })
   await notify(db, paymentReceived(p.lease, p), [tenantRecipient(p.lease.tenant)])
 }

@@ -322,6 +322,85 @@ describe('Assigning work', () => {
   })
 })
 
+describe('A landlord running a repair', () => {
+  const url = (id: string) => `/api/v1/maintenance/${id}`
+  const change = (id: string, body: object, who = landlord) =>
+    request(app).put(url(id)).set(as(who)).send(body)
+  const told = (userId: string, kind: 'MAINTENANCE_SCHEDULED' | 'MAINTENANCE_COMPLETED' | 'MAINTENANCE_CANCELED', id: string) =>
+    prisma.notification.count({
+      where: { userId, kind, dedupeKey: { contains: id } },
+    })
+  /** Reported by somebody else, so there is someone to tell */
+  const reported = async () => {
+    const id = await newRequest()
+    await prisma.maintenanceRequest.update({
+      where: { id },
+      data: { creatorId: otherLandlord.user.id },
+    })
+    return id
+  }
+
+  it('opens one request with its reporter, only in their own complexes', async () => {
+    const id = await newRequest()
+    const res = await request(app).get(url(id)).set(as(landlord)).expect(200)
+    expect(res.body).toMatchObject({
+      id,
+      vendor: null,
+      photos: [],
+      unit: { label: 'A1', complex: { name: 'Test Court' } },
+    })
+    expect(res.body.reporter.lastName).toBeTruthy()
+    expect(JSON.stringify(res.body)).not.toMatch(/password|idNumber/i)
+    await request(app).get(url(id)).set(as(otherLandlord)).expect(404)
+    await request(app).get(url(id)).set(as(plumber)).expect(403)
+  })
+
+  it('plans and finishes it without a vendor, and the reporter hears', async () => {
+    const id = await reported()
+    const scheduledFor = new Date(Date.now() + 86_400_000).toISOString()
+    await change(id, { status: 'SCHEDULED', scheduledFor }).expect(200)
+    await change(id, { status: 'SCHEDULED', scheduledFor }).expect(200) // same day: no news
+    expect(await told(otherLandlord.user.id, 'MAINTENANCE_SCHEDULED', id)).toBe(1)
+
+    const done = await change(id, { status: 'COMPLETED', cost: 120 }).expect(200)
+    expect(done.body.completedAt).toBeTruthy()
+    expect(await told(otherLandlord.user.id, 'MAINTENANCE_COMPLETED', id)).toBe(1)
+
+    // Finished is final, but a wrong cost can still be put right
+    await change(id, { status: 'PENDING' }).expect(409)
+    await change(id, { cost: 100 }).expect(200)
+  })
+
+  it('cancelling tells the reporter and the vendor', async () => {
+    const id = await reported()
+    await assign(id, plumber.user.vendor!.id).expect(200)
+    await change(id, { status: 'CANCELED' }).expect(200)
+    expect(await told(otherLandlord.user.id, 'MAINTENANCE_CANCELED', id)).toBe(1)
+    expect(await told(plumber.user.id, 'MAINTENANCE_CANCELED', id)).toBe(1)
+    await change(id, { status: 'COMPLETED' }).expect(409)
+  })
+
+  it('lists by progress and by words', async () => {
+    const id = await newRequest()
+    const word = `zebra${Date.now()}`
+    await change(id, { description: `The ${word} gate is stuck` }).expect(200)
+    const ids = async (query: string) =>
+      (
+        await request(app)
+          .get(`/api/v1/maintenance?limit=100&${query}`)
+          .set(as(landlord))
+          .expect(200)
+      ).body.data.map((r: { id: string }) => r.id)
+    expect(await ids(`filter=${word}`)).toEqual([id])
+    expect(await ids(`filter=${word}&show=open`)).toEqual([id])
+    expect(await ids(`filter=${word}&show=completed`)).toEqual([])
+    await change(id, { status: 'COMPLETED' }).expect(200)
+    expect(await ids(`filter=${word}&show=open`)).toEqual([])
+    expect(await ids(`filter=${word}&show=completed`)).toEqual([id])
+    await request(app).get('/api/v1/maintenance?show=lost').set(as(landlord)).expect(400)
+  })
+})
+
 describe('Doing the work', () => {
   let id: string
   beforeAll(async () => {
@@ -355,6 +434,28 @@ describe('Doing the work', () => {
       .set(as(electrician))
       .expect(200)
     expect(theirs.body.data.map((j: { id: string }) => j.id)).not.toContain(id)
+  })
+
+  it('opens one job and lists by progress, only their own', async () => {
+    const url = '/api/v1/maintenance/assigned'
+    const one = await request(app)
+      .get(`${url}/${id}`)
+      .set(as(plumber))
+      .expect(200)
+    expect(one.body).toMatchObject({ id, photos: [], unit: { label: 'A1' } })
+    expect(JSON.stringify(one.body)).not.toMatch(/creator|tenant/i)
+    await request(app).get(`${url}/${id}`).set(as(electrician)).expect(404)
+    await request(app).get(`${url}/${id}`).set(as(landlord)).expect(403)
+
+    const ids = async (show: string) =>
+      (
+        await request(app)
+          .get(`${url}?limit=100&show=${show}`)
+          .set(as(plumber))
+          .expect(200)
+      ).body.data.map((j: { id: string }) => j.id)
+    expect(await ids('open')).toContain(id)
+    expect(await ids('closed')).not.toContain(id)
   })
 
   it("won't let another vendor touch it", async () => {

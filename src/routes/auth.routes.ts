@@ -1,5 +1,5 @@
 import express from 'express'
-import { authLimiter } from '../configs/limiter'
+import { authLimiters } from '../configs/limiter'
 import { authenticate, me } from '../middlewares/auth.middleware'
 import {
   transformTokenBody,
@@ -36,8 +36,9 @@ const guarded = [
   '/reset-password',
   '/google',
   '/tenant-invites',
+  '/vendor-invites',
 ]
-router.use(guarded, authLimiter)
+router.use(guarded, authLimiters)
 
 router.post(
   '/register/stage-one',
@@ -86,7 +87,7 @@ router.post(
 )
 
 // ---- Sessions ----
-// Not behind authLimiter: every open app refreshes every 15 minutes, and a
+// Not behind authLimiters: every open app refreshes every 15 minutes, and a
 // refresh token (256 random bits) can't be guessed anyway
 router.post(
   '/refresh',

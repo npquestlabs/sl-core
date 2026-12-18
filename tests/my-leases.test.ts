@@ -152,6 +152,21 @@ describe('GET /leases/mine', () => {
     )
   })
 
+  it('can leave out the rent my own tenants pay me', async () => {
+    const payments = async (token: string, query: string) =>
+      (
+        await request(app)
+          .get(`/api/v1/payments${query}`)
+          .set(auth(token))
+          .expect(200)
+      ).body.meta.total
+    expect(await payments(landlord.token, '')).toBeGreaterThan(0)
+    expect(await payments(landlord.token, '?mine=true')).toBe(0)
+    expect(await payments(tenant.token, '?mine=true')).toBe(
+      await payments(tenant.token, ''),
+    )
+  })
+
   it('filters by status', async () => {
     const res = await mine(tenant.token, '?status=TERMINATED').expect(200)
     expect(res.body.map((l: { id: string }) => l.id)).toEqual([ended.id])

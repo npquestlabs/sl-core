@@ -6,6 +6,7 @@ import {
   validateQuery,
 } from '../middlewares/validator.middleware'
 import {
+  CancelPaymentSchema,
   CheckoutSchema,
   CreatePaymentSchema,
   GetPaymentsQuerySchema,
@@ -55,6 +56,15 @@ router.get(
   expect(['Staff', 'Tenant']),
   validateParams(IdParamSchema),
   paymentController.getPayment,
+)
+
+// Takes back a payment recorded by mistake; it stays on record
+router.post(
+  '/:id/cancel',
+  expect(['Staff']),
+  validateParams(IdParamSchema),
+  validateBody(CancelPaymentSchema),
+  paymentController.cancelPayment,
 )
 
 // PDF receipt, for completed payments only
